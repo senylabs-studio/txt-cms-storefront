@@ -49,6 +49,9 @@ jobs:
         with:
           name: storefront-app
           path: package
+          # Only the deploy job needs it, minutes later: kept 90 days (the default) they filled
+          # GitHub's storage quota and stopped the deploys (2026-12-19).
+          retention-days: 1
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
