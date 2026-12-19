@@ -75,7 +75,7 @@ jobs:
       - name: Deploy to Azure Web App
         uses: azure/webapps-deploy@v3
         with:
-          app-name: 'txt-cms-storefront'
+          app-name: 'tejidospulido-tienda'
           slot-name: 'Production'
           package: package
           # Empty wwwroot first: without it every deploy left the previous one's files behind
