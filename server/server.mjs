@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildMeta, injectMeta, safeDecode, createJsonCache, NOT_FOUND, requestHost, categoryRedirect, legacyAnswer, pickEncoding, canonicalPath, etagFor, isNotModified } from './meta.mjs';
+import { buildMeta, injectMeta, safeDecode, createJsonCache, NOT_FOUND, requestHost, categoryRedirect, legacyAnswer, pickEncoding, canonicalPath, etagFor, isNotModified, ALT_LANGUAGES, requestLanguage, languageUrl, languageAlternates, sitemapWithLanguages } from './meta.mjs';
 import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -36,18 +36,33 @@ const TYPES = {
 };
 
 // API answers cached a few minutes: a shared link is often opened by many crawlers/people at once.
-const getJson = createJsonCache(async (path) => {
+// One cache per language: the API answers names and descriptions in the X-Language asked for.
+const jsonLoader = (lang) => async (path) => {
   if (!API_URL) return null;
-  const res = await fetch(API_URL + path, { signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json' } });
+  const headers = { Accept: 'application/json', ...(lang ? { 'X-Language': lang } : {}) };
+  const res = await fetch(API_URL + path, { signal: AbortSignal.timeout(5000), headers });
   if (res.ok) return res.json();
   return res.status === 404 ? NOT_FOUND : null;
-});
-// The shop's name and logo are in every preview: fetched at start and kept fresh, so a preview
-// asked while the API is waking up still has them. The home blocks too (the banner preload).
-const refreshSite = () => Promise.all(['/storefront/site-settings', '/storefront/home']
-  .map(path => getJson(path, { refresh: true }).catch(() => {})));
+};
+const getJson = createJsonCache(jsonLoader(null));
+const getJsonIn = Object.fromEntries(ALT_LANGUAGES.map(lng => [lng, createJsonCache(jsonLoader(lng))]));
+// The shop's settings (name, logo…) are in every page and preview: fetched at start and kept fresh,
+// so a page asked while the API is waking up still has them. The home blocks too.
+const SITE_PATHS = ['/storefront/site-settings', '/storefront/home'];
+const refreshSite = (caches = [getJson]) => Promise.all(caches.flatMap(cache =>
+  SITE_PATHS.map(path => cache(path, { refresh: true }).catch(() => {}))));
 refreshSite();
 setInterval(refreshSite, 4 * 60 * 1000).unref();
+// A CMS change shows in the page copies at once instead of within a few minutes: the app asks for
+// this when the API's answer differs from the copy it got (src/utils/pageData.ts). Anyone can ask,
+// so at most every 30 s, and all it does is read the API again.
+const REFRESH_EVERY_MS = 30 * 1000;
+let lastRefreshAt = 0;
+const refreshNow = () => {
+  if (Date.now() - lastRefreshAt < REFRESH_EVERY_MS) return;
+  lastRefreshAt = Date.now();
+  refreshSite([getJson, ...Object.values(getJsonIn)]);
+};
 
 // Text goes compressed (audit 2026-10-14: ~950 KB of JS/CSS went raw on a first visit; Azure
 // passes Node's responses through as they are). Files never change while the server runs, so
@@ -134,7 +149,8 @@ async function sitemapXml() {
   if (sitemapCache.body && sitemapCache.until > Date.now()) return sitemapCache.body;
   try {
     const r = await fetch(`${API_ORIGIN}/sitemap.xml`, { signal: AbortSignal.timeout(10000) });
-    if (r.ok) sitemapCache = { body: await r.text(), until: Date.now() + 60 * 60 * 1000 };
+    // Every page in Spanish, Catalan and English, with their hreflang alternates.
+    if (r.ok) sitemapCache = { body: sitemapWithLanguages(await r.text()), until: Date.now() + 60 * 60 * 1000 };
   } catch { /* keep the last good copy */ }
   return sitemapCache.body;
 }
@@ -147,6 +163,12 @@ createServer(async (req, res) => {
       return redirect(res, `https://${CANONICAL_HOST}${url.pathname}${url.search}`);
     const origin = `https://${CANONICAL_HOST || host}`;
 
+    if (url.pathname === '/__refresh') {
+      if (req.method !== 'POST') { res.writeHead(405, { ...SECURITY_HEADERS, Allow: 'POST' }); return res.end(); }
+      refreshNow();
+      res.writeHead(204, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
     if (url.pathname === '/robots.txt') {
       // Cached only when the host is the configured one, not whatever the request said.
       res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': TYPES['.txt'], 'Cache-Control': CANONICAL_HOST ? 'public, max-age=3600' : 'no-cache' });
@@ -185,11 +207,22 @@ createServer(async (req, res) => {
     // One URL per page: /Cortinas/ → /cortinas (query kept).
     const canonical = canonicalPath(url.pathname);
     if (canonical) return redirect(res, canonical + url.search);
-    const meta = await buildMeta(url.pathname, getJson);
-    const pageUrl = host || CANONICAL_HOST ? `${origin}${url.pathname}` : null;
+    // ?lng=ca|en: the same page in that language (title and description from the API in it), its
+    // own canonical URL, and hreflang alternates to the other two so each is indexed in its language.
+    const lng = requestLanguage(url.searchParams);
+    const meta = await buildMeta(url.pathname, lng ? getJsonIn[lng] : getJson);
+    const hasOrigin = Boolean(host || CANONICAL_HOST);
+    const pageUrl = hasOrigin ? languageUrl(origin, url.pathname, lng) : null;
+    const alternates = hasOrigin ? languageAlternates(origin, url.pathname) : [];
+    // The home's blocks go in the page (cached here, refreshed every few minutes): it paints
+    // without waiting for the app to ask the API.
+    const getInLanguage = lng ? getJsonIn[lng] : getJson;
+    const homeBlocks = url.pathname === '/' ? await getInLanguage('/storefront/home').catch(() => null) : null;
+    // And the shop's settings on every page: the header paints with the logo, name and colour.
+    const siteSettings = await getInLanguage('/storefront/site-settings').catch(() => null);
     // A page that doesn't exist answers 404 (still the app, which shows its own message).
     sendBody(req, res, meta.notFound ? 404 : 200, { ...SECURITY_HEADERS, ...noIndex, 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' },
-      Buffer.from(injectMeta(indexHtml, meta, pageUrl)));
+      Buffer.from(injectMeta(indexHtml, meta, pageUrl, { lang: lng ?? 'es', alternates, homeBlocks: Array.isArray(homeBlocks) ? homeBlocks : null, siteSettings })));
   } catch (err) {
     console.error(err);
     if (!res.headersSent) res.writeHead(500);

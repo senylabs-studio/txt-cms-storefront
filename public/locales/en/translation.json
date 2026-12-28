@@ -1,6 +1,6 @@
 {
   "header": {
-    "freeShipping": "Free shipping on fabric orders over €50",
+    "freeShipping": "Free shipping on fabric orders over {{amount}}",
     "myAccount": "My account",
     "myOrders": "My orders",
     "loginToExistingAccount": "Log in to an existing account",
@@ -58,7 +58,7 @@
     "couponDiscount": "Coupon {{code}}",
     "couponApplyError": "Couldn't apply the coupon.",
     "couponApplySuccess": "Coupon applied successfully.",
-    "recargoEquivalencia": "Equivalence surcharge ({{percent}}%)",
+    "recargoEquivalencia": "Equivalence surcharge ({{percent}})",
     "giftCardTitle": "Have a gift card?",
     "giftCardPlaceholder": "Gift card code",
     "giftCardApply": "Use",
@@ -229,11 +229,11 @@
     "shippingAddress": "Shipping address",
     "selectAddress": "-- Select --",
     "billingAddress": "Billing address",
-    "sameBilling": "-- Same as shipping --",
+    "billingSameAsShipping": "Bill to the same address",
     "orderNotes": "Order notes",
     "notesPlaceholder": "Special instructions...",
     "loading": "Loading...",
-    "proceed": "Proceed to payment",
+    "proceed": "Pay by card",
     "securePayment": "Secure payment",
     "backToDetails": "← Back to details",
     "orderSummary": "Order summary",
@@ -245,15 +245,15 @@
     "processing": "Processing...",
     "pay": "Pay {{amount}}",
     "notAvailable": "Not available",
-    "freeShippingFrom": "Free shipping from {{threshold}}",
-    "missingForFree": "({{missing}} more for free shipping)",
+    "missingForFree": "{{missing}} more for free shipping (from {{threshold}})",
+    "haveCode": "Have a discount code or a gift card?",
+    "vatIncluded": "VAT included",
     "noShippingRate": "No shipping rate available for this country. Please contact us.",
     "paymentError": "Payment processing error",
     "initError": "Error initiating payment",
     "estimatedDeliveryRange": "Estimated delivery: {{min}}–{{max}} business days",
     "estimatedDeliveryExact": "Estimated delivery: {{days}} business days",
     "loadAddressesError": "Failed to load your addresses.",
-    "orPayWith": "or pay with",
     "paypalDeclined": "PayPal did not accept that payment method. You have not been charged: please try again with another one.",
     "paypalUnconfirmed": "We couldn't confirm your PayPal payment. If it went through, you'll get the order confirmation email in a few minutes and see it under My orders; please don't pay again.",
     "paypalError": "The PayPal payment could not be completed. You have not been charged.",
@@ -278,6 +278,16 @@
       "terms": "terms of sale",
       "withdrawal": "Remnants and items sold by the unit: you have 14 days to withdraw. Fabric cut to measure has no right of withdrawal (art. 103 c of the Spanish consumer law), though we accept its return if you pay the shipping both ways.",
       "withdrawalLink": "Withdrawal and returns"
+    },
+    "payByTransfer": "Place order and pay by bank transfer",
+    "paymentMethod": "Payment method",
+    "method": {
+      "card": "Card",
+      "cardHint": "Secure payment on our bank's payment page (Redsys). You enter your card details on the next page.",
+      "paypal": "PayPal",
+      "paypalHint": "PayPal's window opens for you to confirm the payment, without leaving the shop.",
+      "transfer": "Bank transfer",
+      "transferHint": "We'll give you the bank details when you confirm. We keep your order for 5 days and prepare it once the payment arrives."
     }
   },
   "checkoutSuccess": {
@@ -470,6 +480,7 @@
     "add": "Add to favourites",
     "removeError": "Failed to remove from favorites.",
     "toggleError": "Failed to update favorites.",
+    "savedAfterLogin": "Saved to your favourites.",
     "loadError": "Your favourites couldn't be loaded."
   },
   "board": {
@@ -515,6 +526,14 @@
     "reviewCount": "({{count}} reviews)",
     "reviewCount_one": "({{count}} review)",
     "reviewsTitle": "Customer reviews",
+    "yourReviewBadge": "Your review",
+    "editShort": "Edit",
+    "reviewsVerifiedOnly": "Only from customers who bought it",
+    "verifiedPurchase": "Verified purchase",
+    "reviewTotal": "{{count}} reviews",
+    "reviewTotal_one": "{{count}} review",
+    "ratingBar": "{{stars}} stars: {{count}}",
+    "editReview": "Edit your review",
     "noReviews": "This fabric has no reviews yet.",
     "writeReview": "Write a review",
     "editYourReview": "Your review",
@@ -530,6 +549,7 @@
     "widthUnit": "cm",
     "weightUnit": "g/m²",
     "offer": "SALE",
+    "saving": "You save {{amount}} per metre",
     "ref": "Ref.",
     "priceUnit": "€/m",
     "inStock": "In stock",
@@ -607,6 +627,9 @@
       "gots": "GOTS (Global Organic Textile Standard) certified: organically grown fibres, environmentally responsible manufacturing and socially responsible trade."
     }
   },
+  "notFound": {
+    "home": "Go to the home page"
+  },
   "landing": {
     "comingSoon": "Coming soon...",
     "browseCatalog": "Browse catalog"
@@ -648,7 +671,7 @@
   "cookies": {
     "bannerLabel": "Cookie notice",
     "bannerText": "We use technical cookies the shop needs to work (session, cart, language). Optional ones are only switched on if you accept them.",
-    "learnMore": "Learn more",
+    "learnMore": "Cookie policy",
     "rejectAll": "Reject all",
     "configure": "Configure",
     "acceptAll": "Accept all",
@@ -789,5 +812,21 @@
       "confirm": "Unsubscribe",
       "success": "Done: we won't send you more cart reminders."
     }
+  },
+  "bankTransfer": {
+    "amount": "Amount",
+    "iban": "IBAN",
+    "holder": "Account holder",
+    "concept": "Reference",
+    "deadline": "Pay by",
+    "note": "Please use the reference exactly as shown so we can match your payment. If it doesn't arrive in time, the order will be cancelled. We've also emailed you these details with the proforma invoice.",
+    "copyIban": "Copy IBAN",
+    "copyConcept": "Copy reference",
+    "copied": "Copied!",
+    "copyFailed": "Couldn't copy: select it and copy it by hand.",
+    "successTitle": "Order reserved!",
+    "successMessage": "To complete order #{{orderId}}, make a bank transfer with these details. As soon as we receive it we'll prepare your order and send you the invoice.",
+    "pendingTitle": "Awaiting bank transfer",
+    "pendingMessage": "To complete this order, make a bank transfer with these details."
   }
 }

@@ -5,7 +5,10 @@ import CheckoutPage from './CheckoutPage';
 import type { Cart, CheckoutResponse, StorefrontProfile } from '../../types';
 import type { ApplicableShippingRate } from '../../services/shippingService';
 
-vi.mock('../../contexts/SiteSettingsContext', () => ({ useSiteSettings: () => ({ siteName: 'Shop' }) }));
+const mockSettings = vi.hoisted(() => ({ siteName: 'Shop', bankTransferAvailable: false }));
+vi.mock('../../contexts/SiteSettingsContext', () => ({ useSiteSettings: () => mockSettings }));
+const mockPaymentMethods = vi.hoisted(() => ({ list: [] as { id: number; name: string; logoUrl: string; sortOrder: number }[] }));
+vi.mock('../../contexts/PaymentMethodsContext', () => ({ usePaymentMethods: () => mockPaymentMethods.list }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'es' } }),
 }));
@@ -34,8 +37,8 @@ vi.mock('../../contexts/CartContext', () => ({
 }));
 vi.mock('../../contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
-const { checkout } = vi.hoisted(() => ({ checkout: vi.fn() }));
-vi.mock('../../services/cartService', () => ({ checkout }));
+const { checkout, placeBankTransferOrder } = vi.hoisted(() => ({ checkout: vi.fn(), placeBankTransferOrder: vi.fn() }));
+vi.mock('../../services/cartService', () => ({ checkout, placeBankTransferOrder }));
 
 const { getProfile, addAddress } = vi.hoisted(() => ({ getProfile: vi.fn(), addAddress: vi.fn() }));
 vi.mock('../../services/profileService', () => ({ getProfile, addAddress, updateAddress: vi.fn() }));
@@ -44,7 +47,9 @@ vi.mock('../../services/countryService', () => ({ getVisibleCountries: vi.fn().m
 const { getShippingOptions, getPickupOptions } = vi.hoisted(() => ({ getShippingOptions: vi.fn(), getPickupOptions: vi.fn() }));
 vi.mock('../../services/shippingService', () => ({ getShippingOptions, getPickupOptions }));
 // PayPal has its own tests (PayPalCheckoutButton.test.tsx); here it just must not load the SDK.
-vi.mock('./PayPalCheckoutButton', () => ({ default: () => null }));
+vi.mock('./PayPalCheckoutButton', () => ({ default: () => <div data-testid="paypal-checkout" /> }));
+const { getPayPalConfig } = vi.hoisted(() => ({ getPayPalConfig: vi.fn() }));
+vi.mock('../../services/paypalService', () => ({ getPayPalConfig }));
 
 const cartWithItems = (): Cart => ({
   id: 1,
@@ -89,9 +94,12 @@ describe('CheckoutPage', () => {
     vi.clearAllMocks();
     mockAuth.isAuthenticated = true;
     mockCart.cart = null;
+    mockSettings.bankTransferAvailable = false;
+    mockPaymentMethods.list = [];
     getProfile.mockResolvedValue(profile());
     getShippingOptions.mockResolvedValue([validShippingRate]);
     getPickupOptions.mockResolvedValue([]);
+    getPayPalConfig.mockResolvedValue({ enabled: false, environment: 'sandbox', currency: 'EUR' });
     HTMLFormElement.prototype.submit = vi.fn();
   });
 
@@ -141,17 +149,23 @@ describe('CheckoutPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'account.save' }));
 
     await waitFor(() => expect(addAddress).toHaveBeenCalled());
-    await waitFor(() => expect((screen.getAllByRole('combobox')[0] as HTMLSelectElement).value).toBe('2'));
-    expect((screen.getAllByRole('combobox')[1] as HTMLSelectElement).value).toBe('1');
+    await waitFor(() => expect((screen.getByLabelText('checkout.shippingAddress') as HTMLSelectElement).value).toBe('2'));
+    // Billing: still «the same» by default; unticked, it keeps the address it had.
+    expect(screen.getByLabelText('checkout.billingSameAsShipping')).toBeChecked();
+    fireEvent.click(screen.getByLabelText('checkout.billingSameAsShipping'));
+    expect((screen.getByLabelText('checkout.billingAddress') as HTMLSelectElement).value).toBe('1');
     expect(navigate).not.toHaveBeenCalled();
     expect((screen.getByPlaceholderText('checkout.notesPlaceholder') as HTMLTextAreaElement).value).toBe('Llamar antes');
   });
 
-  // A customer who skipped the cart's code fields can still enter one here.
+  // A customer who skipped the cart's code fields can still enter one here — folded behind a
+  // link since 2026-10-24 (two empty fields above the total read as if one were needed).
   it('offers the coupon field in the summary and applies the code typed there', async () => {
     mockCart.cart = cartWithItems();
     mockCart.applyCoupon.mockResolvedValue(undefined);
     render(<CheckoutPage />);
+    expect(screen.queryByPlaceholderText('cart.couponPlaceholder')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'checkout.haveCode' }));
     fireEvent.change(screen.getByPlaceholderText('cart.couponPlaceholder'), { target: { value: 'PRUEBA10' } });
     fireEvent.click(screen.getByRole('button', { name: 'cart.applyCoupon' }));
     await waitFor(() => expect(mockCart.applyCoupon).toHaveBeenCalledWith('PRUEBA10'));
@@ -161,7 +175,7 @@ describe('CheckoutPage', () => {
     mockCart.cart = { ...cartWithItems(), couponCode: 'PRUEBA10', couponDiscountAmount: 2 };
     render(<CheckoutPage />);
     expect(screen.queryByPlaceholderText('cart.couponPlaceholder')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'cart.removeCoupon' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'cart.removeCoupon' })).toBeInTheDocument(); // unfolded
     await waitFor(() => expect(getProfile).toHaveBeenCalled());
   });
 
@@ -394,14 +408,14 @@ describe('CheckoutPage', () => {
     await waitFor(() => expect(getShippingOptions).toHaveBeenCalledTimes(2));
 
     resolveSecond([{ name: 'RateB', price: 8, shippingCost: 8, isFree: false }]);
-    await screen.findByText('RateB');
+    await screen.findByText(/RateB/);
 
     // The first (now-stale) address's slower response arrives after the switch — must be ignored.
     resolveFirst([{ name: 'RateA', price: 3, shippingCost: 3, isFree: false }]);
     await new Promise(r => setTimeout(r, 0));
 
-    expect(screen.getByText('RateB')).toBeInTheDocument();
-    expect(screen.queryByText('RateA')).not.toBeInTheDocument();
+    expect(screen.getByText(/RateB/)).toBeInTheDocument();
+    expect(screen.queryByText(/RateA/)).not.toBeInTheDocument();
   });
 
   it('disables "proceed to payment" when no shipping rate covers the address', async () => {
@@ -497,5 +511,124 @@ describe('CheckoutPage', () => {
     // 20 + 5 shipping − 10 from the card
     await waitFor(() => expect(screen.getByText('15,00 €')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'checkout.proceed' })).toBeInTheDocument();
+  });
+
+  // 2026-10-21: «Ir al pago» didn't say what was behind it — the card page's methods are shown.
+  it('shows the logos of what the card page takes, not PayPal (it has its own button)', async () => {
+    mockCart.cart = cartWithItems();
+    mockPaymentMethods.list = [
+      { id: 1, name: 'Visa', logoUrl: '/visa.png', sortOrder: 1 },
+      { id: 3, name: 'PayPal', logoUrl: '/paypal.png', sortOrder: 3 },
+      { id: 5, name: 'Apple Pay', logoUrl: '', sortOrder: 5 },
+    ];
+    render(<CheckoutPage />);
+
+    const logos = await screen.findByTestId('card-page-logos');
+    expect(within(logos).getByAltText('Visa')).toBeInTheDocument();
+    expect(within(logos).queryByAltText('PayPal')).not.toBeInTheDocument();
+    expect(within(logos).getAllByRole('img')).toHaveLength(1); // no logo uploaded, nothing shown
+  });
+
+  it('places a bank-transfer order and shows where to pay', async () => {
+    mockCart.cart = cartWithItems();
+    mockSettings.bankTransferAvailable = true;
+    const order = { orderId: 12, amount: 25, iban: 'ES12', accountHolder: 'TXT', concept: 'Pedido #12', paymentDueAt: '2026-10-26T23:00:00Z' };
+    placeBankTransferOrder.mockResolvedValue(order);
+    render(<CheckoutPage />);
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'checkout.method.transfer' }));
+    const button = screen.getByRole('button', { name: 'checkout.payByTransfer' });
+    expect(screen.queryByRole('button', { name: 'checkout.proceed' })).not.toBeInTheDocument(); // one button
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/checkout/success', { state: { bankTransfer: order } }));
+    expect(placeBankTransferOrder).toHaveBeenCalledWith(expect.objectContaining({ shippingAddressId: 1 }));
+    expect(checkout).not.toHaveBeenCalled();
+  });
+
+  it('offers no bank transfer with a gift card applied, or when the shop has it off', async () => {
+    mockCart.cart = { ...cartWithItems(), giftCardCode: 'ABCD-EFGH-JKLM', giftCardAvailable: 10, giftCardAmount: 10, amountDue: 10 };
+    mockSettings.bankTransferAvailable = true;
+    const { unmount } = render(<CheckoutPage />);
+    await screen.findByRole('button', { name: 'checkout.proceed' });
+    expect(screen.queryByRole('radio', { name: 'checkout.method.transfer' })).not.toBeInTheDocument();
+    unmount();
+
+    mockCart.cart = cartWithItems();
+    mockSettings.bankTransferAvailable = false;
+    render(<CheckoutPage />);
+    await screen.findByRole('button', { name: 'checkout.proceed' });
+    expect(screen.queryByRole('radio', { name: 'checkout.method.transfer' })).not.toBeInTheDocument();
+  });
+
+  // 2026-10-24: one choice and one button, instead of three stacked pay buttons.
+  it('picks the payment method first, then shows only that method\'s button', async () => {
+    mockCart.cart = cartWithItems();
+    mockSettings.bankTransferAvailable = true;
+    getPayPalConfig.mockResolvedValue({ enabled: true, clientId: 'CID', environment: 'sandbox', currency: 'EUR' });
+    mockPaymentMethods.list = [{ id: 1, name: 'Visa', logoUrl: '/visa.png', sortOrder: 1 }];
+    render(<CheckoutPage />);
+
+    // Card by default: its button, and the card page's logos on its option.
+    const card = await screen.findByRole('radio', { name: /^checkout.method.card/ });
+    expect(card).toBeChecked();
+    expect(within(screen.getByTestId('card-page-logos')).getByAltText('Visa')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'checkout.proceed' })).toBeInTheDocument();
+    expect(screen.queryByTestId('paypal-checkout')).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'checkout.method.paypal' }));
+    expect(screen.getByTestId('paypal-checkout')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'checkout.proceed' })).not.toBeInTheDocument();
+    expect(screen.getByText('checkout.method.paypalHint')).toBeInTheDocument();
+  });
+
+  it('offers no picker when the card is the only way to pay', async () => {
+    mockCart.cart = cartWithItems();
+    render(<CheckoutPage />);
+    await screen.findByRole('button', { name: 'checkout.proceed' });
+    await waitFor(() => expect(getPayPalConfig).toHaveBeenCalled());
+    expect(screen.queryByRole('radiogroup', { name: 'checkout.paymentMethod' })).not.toBeInTheDocument();
+  });
+  // 2026-10-24: invoiced to the shipping address by default; another one only when unticked.
+  it('bills to the shipping address unless «Facturar a la misma dirección» is unticked', async () => {
+    mockCart.cart = cartWithItems();
+    const casa = { id: 1, alias: 'Casa', recipientName: 'Jane', street: 'Calle 1', city: 'Madrid', postalCode: '28001', country: 'ES', isDefault: true };
+    const empresa = { id: 2, alias: 'Empresa', recipientName: 'Jane SL', street: 'Calle 2', city: 'Madrid', postalCode: '28002', country: 'ES', isDefault: false };
+    getProfile.mockResolvedValue({ ...profile(), addresses: [casa, empresa] });
+    checkout.mockResolvedValue(checkoutResponse);
+    render(<CheckoutPage />);
+
+    const same = await screen.findByLabelText('checkout.billingSameAsShipping');
+    expect(same).toBeChecked();
+    expect(screen.queryByLabelText('checkout.billingAddress')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('checkout.shippingAddress'), { target: { value: '2' } });
+    const proceed = screen.getByRole('button', { name: 'checkout.proceed' });
+    await waitFor(() => expect(proceed).toBeEnabled());
+    fireEvent.click(proceed);
+    await waitFor(() => expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ shippingAddressId: 2, billingAddressId: 2 })));
+  });
+
+  it('unticked, the invoice goes to the address chosen for it', async () => {
+    mockCart.cart = cartWithItems();
+    const casa = { id: 1, alias: 'Casa', recipientName: 'Jane', street: 'Calle 1', city: 'Madrid', postalCode: '28001', country: 'ES', isDefault: true };
+    const empresa = { id: 2, alias: 'Empresa', recipientName: 'Jane SL', street: 'Calle 2', city: 'Madrid', postalCode: '28002', country: 'ES', isDefault: false };
+    getProfile.mockResolvedValue({ ...profile(), addresses: [casa, empresa] });
+    checkout.mockResolvedValue(checkoutResponse);
+    render(<CheckoutPage />);
+
+    fireEvent.click(await screen.findByLabelText('checkout.billingSameAsShipping'));
+    fireEvent.change(screen.getByLabelText('checkout.billingAddress'), { target: { value: '2' } });
+    const proceed = screen.getByRole('button', { name: 'checkout.proceed' });
+    await waitFor(() => expect(proceed).toBeEnabled());
+    fireEvent.click(proceed);
+    await waitFor(() => expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ shippingAddressId: 1, billingAddressId: 2 })));
+  });
+  it('says what is missing for free shipping, and that VAT is included', async () => {
+    mockCart.cart = cartWithItems();
+    getShippingOptions.mockResolvedValue([{ ...validShippingRate, freeShippingThreshold: 60 }]);
+    render(<CheckoutPage />);
+    expect(await screen.findByText('checkout.missingForFree')).toBeInTheDocument();
+    expect(screen.getByText('checkout.vatIncluded · Standard')).toBeInTheDocument();
   });
 });

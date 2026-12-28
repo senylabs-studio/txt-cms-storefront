@@ -4,26 +4,33 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useDocumentMeta } from '../../hooks/useDocumentMeta';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
-import { FaTruck, FaGift, FaStore, FaArrowLeft, FaPlus } from 'react-icons/fa';
+import { FaTruck, FaGift, FaStore, FaArrowLeft, FaPlus, FaTag } from 'react-icons/fa';
 import MainLayout from '../../components/Layout/MainLayout';
 import { useCart } from '../../contexts/CartContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { checkout } from '../../services/cartService';
+import { checkout, placeBankTransferOrder } from '../../services/cartService';
+import { usePaymentMethods } from '../../contexts/PaymentMethodsContext';
 import { getProfile } from '../../services/profileService';
 import { getShippingOptions, getPickupOptions, type ApplicableShippingRate } from '../../services/shippingService';
 import { getApiErrorMessage } from '../../utils/apiError';
 import type { CustomerAddress, CheckoutResponse, CheckoutRequest } from '../../types';
 import PayPalCheckoutButton from './PayPalCheckoutButton';
+import PaymentMethodPicker, { type CheckoutPaymentMethod } from './PaymentMethodPicker';
+import { getPayPalConfig, type PayPalConfig } from '../../services/paypalService';
 import CartCodes from '../../components/Cart/CartCodes/CartCodes';
+import './CheckoutPage.css';
 import AddressFormModal from '../../components/Address/AddressFormModal';
 import { formatPrice } from '../../utils/pricing';
 import { cartItemName } from '../../utils/giftCard';
 import { loginUrl } from '../../utils/session';
-import { formatMeters } from '../../utils/locale';
+import { formatMeters, formatPercent } from '../../utils/locale';
 
 const CheckoutPage: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const { siteName, companyAddress, companyPostalCode, companyCity } = useSiteSettings();
+  const { siteName, companyAddress, companyPostalCode, companyCity, bankTransferAvailable } = useSiteSettings();
+  // What the card option's Redsys page takes (cards, wallets): every active method but PayPal,
+  // which is its own option. Only those with a logo uploaded in the CMS are shown.
+  const cardPageLogos = usePaymentMethods().filter(m => m.logoUrl && m.name.trim().toLowerCase() !== 'paypal');
   // The tab title: this screen's, not the previous page's.
   useDocumentMeta(`${t('checkout.title')} — ${siteName}`);
   const { cart, fetchCart } = useCart();
@@ -34,10 +41,19 @@ const CheckoutPage: React.FC = () => {
   const [addressesError, setAddressesError] = useState('');
   const [shippingId, setShippingId] = useState<number | undefined>();
   const [billingId, setBillingId] = useState<number | undefined>();
+  // Delivered: invoiced to the shipping address unless unticked (the usual case, one click less).
+  const [billingSameAsShipping, setBillingSameAsShipping] = useState(true);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [paypalBusy, setPaypalBusy] = useState(false);
+  const [transferLoading, setTransferLoading] = useState(false);
   const [error, setError] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('card');
+  // The code fields stay folded: most orders have none, and two empty fields above the total
+  // read as if one were needed.
+  const [showCodes, setShowCodes] = useState(false);
+  // PayPal is offered only when the shop has it set up (its button needs the client id).
+  const [paypalConfig, setPaypalConfig] = useState<PayPalConfig | null>(null);
   // Options for the chosen address (null = none covers it, undefined = not looked up yet).
   const [shippingOptions, setShippingOptions] = useState<ApplicableShippingRate[] | null | undefined>(undefined);
   const [chosenRateId, setChosenRateId] = useState<number | undefined>();
@@ -68,6 +84,12 @@ const CheckoutPage: React.FC = () => {
     }).catch(err => setAddressesError(getApiErrorMessage(err, t('checkout.loadAddressesError'))));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one-off checkout bootstrap per auth state; fetchCart/navigate/t don't change what's loaded
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    let active = true;
+    getPayPalConfig().then(c => { if (active) setPaypalConfig(c); }).catch(() => { /* no PayPal option */ });
+    return () => { active = false; };
+  }, []);
 
   // A new address ships the order (that's why it was added); billing keeps the one chosen, or
   // takes the new one when there was none. Picking up, it can only be for the invoice.
@@ -211,7 +233,7 @@ const CheckoutPage: React.FC = () => {
     // A pickup ships nothing: no delivery address is sent (nor kept on the order).
     shippingAddressId: cart?.isGiftCardPurchase || isPickup ? undefined : shippingId,
     shippingRateId: cart?.isGiftCardPurchase ? undefined : shippingRate?.id,
-    billingAddressId: billingId,
+    billingAddressId: !isPickup && billingSameAsShipping ? shippingId : billingId,
     notes: notes || undefined,
     browserAcceptHeader: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     browserUserAgent: navigator.userAgent,
@@ -239,6 +261,32 @@ const CheckoutPage: React.FC = () => {
       setLoading(false);
     }
   };
+
+  // No provider: the order is placed right here, pending the transfer, and the success page shows
+  // where to pay (the email carries the same, with the proforma).
+  const handleBankTransfer = async () => {
+    setTransferLoading(true);
+    setError('');
+    try {
+      const order = await placeBankTransferOrder(buildCheckoutRequest());
+      fetchCart();
+      navigate('/checkout/success', { state: { bankTransfer: order } });
+    } catch (e: unknown) {
+      setError(getApiErrorMessage(e, t('checkout.initError')));
+      setTransferLoading(false);
+    }
+  };
+  // Not for a gift card (bought or applied): those stay with card/PayPal.
+  const offerTransfer = !!bankTransferAvailable && !isGiftCardPurchase && !cart?.giftCardCode && !nothingToPay;
+  const busy = loading || paypalBusy || transferLoading;
+  const paypalAvailable = !nothingToPay && !!paypalConfig?.enabled && !!paypalConfig.clientId;
+  const paymentMethods: CheckoutPaymentMethod[] = [
+    'card',
+    ...(paypalAvailable ? ['paypal' as const] : []),
+    ...(offerTransfer ? ['transfer' as const] : []),
+  ];
+  // The choice no longer offered (a gift card applied meanwhile, say): back to the card.
+  const method = paymentMethods.includes(paymentMethod) ? paymentMethod : 'card';
 
   if (!isAuthenticated) return null;
   if (!cart?.items?.length) return (
@@ -395,21 +443,31 @@ const CheckoutPage: React.FC = () => {
                           </Form.Group>
                         )}
 
-                        <Form.Group className="mb-3" controlId="checkout-billing-address">
-                          <Form.Label className="fw-semibold">{t('checkout.billingAddress')}</Form.Label>
-                          <Form.Select value={billingId ?? ''} onChange={e => setBillingId(e.target.value ? Number(e.target.value) : undefined)}>
-                            <option value="">{t('checkout.sameBilling')}</option>
-                            {addresses.map(a => (
-                              <option key={a.id} value={a.id}>{a.alias} — {a.street}, {a.city}</option>
-                            ))}
-                          </Form.Select>
-                        </Form.Group>
+                        <Form.Check
+                          type="checkbox"
+                          id="checkout-billing-same"
+                          className="mb-3"
+                          checked={billingSameAsShipping}
+                          onChange={e => setBillingSameAsShipping(e.target.checked)}
+                          label={t('checkout.billingSameAsShipping')}
+                        />
+                        {!billingSameAsShipping && (
+                          <Form.Group className="mb-3" controlId="checkout-billing-address">
+                            <Form.Label className="fw-semibold">{t('checkout.billingAddress')}</Form.Label>
+                            <Form.Select value={billingId ?? ''} onChange={e => setBillingId(e.target.value ? Number(e.target.value) : undefined)}>
+                              <option value="">{t('checkout.selectAddress')}</option>
+                              {addresses.map(a => (
+                                <option key={a.id} value={a.id}>{a.alias} — {a.street}, {a.city}</option>
+                              ))}
+                            </Form.Select>
+                          </Form.Group>
+                        )}
                       </>
                     )}
                   </>
                 )}
 
-                <Form.Group className="mb-3" controlId="checkout-notes">
+                <Form.Group controlId="checkout-notes">
                   <Form.Label className="fw-semibold">{t('checkout.orderNotes')}</Form.Label>
                   <Form.Control
                     as="textarea"
@@ -420,11 +478,29 @@ const CheckoutPage: React.FC = () => {
                   />
                 </Form.Group>
 
-                {error && <Alert variant="danger" className="py-2">{error}</Alert>}
+              </Card.Body>
+            </Card>
+
+            <Card className="mt-3">
+              <Card.Body>
+                {!nothingToPay && paymentMethods.length > 1 && (
+                  <>
+                    <h5 className="fw-bold mb-3">{t('checkout.paymentMethod')}</h5>
+                    <PaymentMethodPicker
+                      methods={paymentMethods}
+                      value={method}
+                      onChange={setPaymentMethod}
+                      disabled={busy}
+                      cardLogos={cardPageLogos}
+                    />
+                  </>
+                )}
+
+                {error && <Alert variant="danger" className="py-2 mt-3">{error}</Alert>}
 
                 {/* Right before ordering (TRLGDCU art. 97–98, LSSI art. 27): the terms, and the
                     withdrawal rules — fabric cut to measure has none. In a new tab: the form stays. */}
-                <div className="small text-muted mb-2">
+                <div className={`small text-muted mb-2${!nothingToPay && paymentMethods.length > 1 ? ' mt-3' : ''}`}>
                   <p className="mb-1">
                     {t('checkout.legal.accept')}{' '}
                     <a href="/terminos-condiciones" target="_blank" rel="noopener noreferrer">{t('checkout.legal.terms')}</a>.
@@ -437,29 +513,44 @@ const CheckoutPage: React.FC = () => {
                   )}
                 </div>
 
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className="w-100"
-                  onClick={handleProceedToPayment}
-                  disabled={loading || paypalBusy || !addressReady}
-                >
-                  {loading
-                    ? <><Spinner size="sm" animation="border" className="me-2" />{t('checkout.processing')}</>
-                    : coveredByGiftCard ? t('checkout.confirmWithGiftCard') : nothingToPay ? t('checkout.confirmFree') : t('checkout.proceed')}
-                </Button>
-                {coveredByGiftCard && <div className="small text-success mt-2">{t('checkout.coveredByGiftCard')}</div>}
-                {nothingToPay && !coveredByGiftCard && <div className="small text-success mt-2">{t('checkout.nothingToPay')}</div>}
-
-                {!nothingToPay && (
+                {/* One button, for the method chosen above. PayPal's is its own SDK button: it opens
+                    PayPal's window from that very click. */}
+                {method === 'paypal' && paypalConfig ? (
                   <PayPalCheckoutButton
+                    config={paypalConfig}
                     buildRequest={buildCheckoutRequest}
-                    disabled={loading || !addressReady}
+                    disabled={loading || transferLoading || !addressReady}
                     onPaid={() => navigate('/checkout/success')}
                     onError={message => setError(message)}
                     onBusyChange={setPaypalBusy}
                   />
+                ) : method === 'transfer' ? (
+                  <Button variant="primary" size="lg" className="w-100" onClick={handleBankTransfer} disabled={busy || !addressReady}>
+                    {transferLoading
+                      ? <><Spinner size="sm" animation="border" className="me-2" />{t('checkout.processing')}</>
+                      : t('checkout.payByTransfer')}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    className="w-100"
+                    onClick={handleProceedToPayment}
+                    disabled={busy || !addressReady}
+                  >
+                    {loading
+                      ? <><Spinner size="sm" animation="border" className="me-2" />{t('checkout.processing')}</>
+                      : coveredByGiftCard ? t('checkout.confirmWithGiftCard') : nothingToPay ? t('checkout.confirmFree') : t('checkout.proceed')}
+                  </Button>
                 )}
+                {/* Only the card: no picker to show what the card page takes. */}
+                {!nothingToPay && paymentMethods.length === 1 && cardPageLogos.length > 0 && (
+                  <div className="d-flex flex-wrap justify-content-center align-items-center gap-2 mt-2" data-testid="card-page-logos">
+                    {cardPageLogos.map(m => <img key={m.id} src={m.logoUrl} alt={m.name} title={m.name} style={{ height: 24, width: 'auto' }} />)}
+                  </div>
+                )}
+                {coveredByGiftCard && <div className="small text-success mt-2">{t('checkout.coveredByGiftCard')}</div>}
+                {nothingToPay && !coveredByGiftCard && <div className="small text-success mt-2">{t('checkout.nothingToPay')}</div>}
               </Card.Body>
             </Card>
           </Col>
@@ -506,10 +597,12 @@ const CheckoutPage: React.FC = () => {
                 </div>}
 
                 {shippingRate && shippingRate.freeShippingThreshold && !shippingRate.isFree && (
-                  <div className="small text-muted mb-2">
-                    {t('checkout.freeShippingFrom', { threshold: formatPrice(shippingRate.freeShippingThreshold) })}{' '}
+                  <div className="small rounded px-2 py-1 mb-2 checkout-free-shipping-hint">
                     {/* Shipped without VAT, the threshold counts what's paid: the subtotal without VAT. */}
-                    {t('checkout.missingForFree', { missing: formatPrice(shippingRate.freeShippingThreshold - (vatExempt ? withoutVat(cartSubtotal) : cartSubtotal)) })}
+                    {t('checkout.missingForFree', {
+                      missing: formatPrice(shippingRate.freeShippingThreshold - (vatExempt ? withoutVat(cartSubtotal) : cartSubtotal)),
+                      threshold: formatPrice(shippingRate.freeShippingThreshold),
+                    })}
                   </div>
                 )}
                 {!isPickup && shippingRate === null && shippingId && (
@@ -527,7 +620,7 @@ const CheckoutPage: React.FC = () => {
 
                 {estimatedRecargo > 0 && !vatExempt && (
                   <div className="d-flex justify-content-between small text-muted mb-2">
-                    <span>{t('cart.recargoEquivalencia', { percent: cart?.recargoEquivalenciaPercent ?? 0 })}</span>
+                    <span>{t('cart.recargoEquivalencia', { percent: formatPercent(cart?.recargoEquivalenciaPercent ?? 0) })}</span>
                     <span>{formatPrice(estimatedRecargo)}</span>
                   </div>
                 )}
@@ -535,7 +628,20 @@ const CheckoutPage: React.FC = () => {
                 {/* A code not entered in the cart can still go in here (only while none is applied:
                     the applied one shows with its «Quitar»). */}
                 <hr className="my-2" />
-                <CartCodes />
+                {/* Unfolded while a code is applied (its «Quitar» shows) or one was refused. */}
+                {isGiftCardPurchase || showCodes || cart.couponCode || cart.giftCardCode || cart.couponError || cart.giftCardError ? (
+                  <CartCodes />
+                ) : (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="p-0 mb-3 d-inline-flex align-items-center gap-1"
+                    aria-expanded={false}
+                    onClick={() => setShowCodes(true)}
+                  >
+                    <FaTag aria-hidden />{t('checkout.haveCode')}
+                  </Button>
+                )}
                 <div className="d-flex justify-content-between fw-bold fs-5">
                   <span>{t('checkout.total')}</span>
                   <span>{formatPrice(estimatedTotal)}</span>
@@ -553,8 +659,10 @@ const CheckoutPage: React.FC = () => {
                   </>
                 )}
 
-                {shippingRate && (
-                  <div className="small text-muted mt-1">{shippingRate.name}</div>
+                {(shippingRate || !vatExempt) && (
+                  <div className="small text-muted mt-1">
+                    {[!vatExempt && t('checkout.vatIncluded'), shippingRate?.name].filter(Boolean).join(' · ')}
+                  </div>
                 )}
                 {shippingRate && (shippingRate.estimatedDaysMin != null || shippingRate.estimatedDaysMax != null) && (
                   <div className="small text-success mt-1">

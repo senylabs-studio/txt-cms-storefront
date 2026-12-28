@@ -33,6 +33,8 @@ export interface StorefrontVariant {
   discountPercent: number;
   availableStock: number;
   thumbnailUrl?: string;
+  /** 300px WebP of the same photo, offered with thumbnailUrl in the card's srcset (phones). */
+  smallThumbnailUrl?: string;
   thumbnailAltText?: string;
   imageUrls?: string[];
   typeValue?: string;
@@ -54,6 +56,8 @@ export interface StorefrontImage {
   thumbnailUrl?: string;
   /** 1600px WebP (the original when there's none): the variant page's main photo. */
   displayUrl?: string;
+  /** 300px WebP: the variant page's thumbnail strip. */
+  smallUrl?: string;
   isRealScale: boolean;
   realWidthCm?: number;
   altText?: string;
@@ -96,6 +100,8 @@ export interface StorefrontVariantDetail {
   alsoBoughtIsFallback: boolean;
   averageRating?: number;
   reviewCount: number;
+  /** Reviews per star, one to five stars (index 0 = one star). */
+  ratingCounts?: number[];
 }
 
 export interface ProductReview {
@@ -289,6 +295,23 @@ export interface StorefrontOrderDetail {
   shippingAddress?: AddressSummary;
   billingAddress?: AddressSummary;
   lines: OrderLine[];
+  /** Placed to pay by bank transfer and not paid yet: what to transfer, where and by when. */
+  bankTransfer?: BankTransferDetails | null;
+}
+
+/** Where and how to pay an order placed by bank transfer. */
+export interface BankTransferDetails {
+  amount: number;
+  iban: string;
+  accountHolder: string;
+  concept: string;
+  /** UTC instant the order is cancelled if unpaid: the midnight (Madrid) ending the last day. */
+  paymentDueAt: string;
+}
+
+/** POST checkout/bank-transfer: the order placed, pending the transfer. */
+export interface BankTransferOrder extends BankTransferDetails {
+  orderId: number;
 }
 
 export interface AddressSummary {
@@ -347,6 +370,7 @@ export interface StorefrontPageItem {
   originalPrice: number;
   availableStock: number;
   thumbnailUrl?: string;
+  smallThumbnailUrl?: string;
   typeValue?: string;
   order: number;
   isNew?: boolean;

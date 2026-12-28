@@ -11,6 +11,7 @@ import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 import { useToast } from '../../contexts/ToastContext';
 import { getApiErrorMessage } from '../../utils/apiError';
 import PageLoader from '../../components/common/ScissorsLoader/PageLoader';
+import BankTransferDetails from '../../components/BankTransfer/BankTransferDetails';
 import { formatPrice } from '../../utils/pricing';
 import { downloadGiftCardLetter } from '../../services/giftCardService';
 import { formatDate, countryName } from '../../utils/locale';
@@ -169,6 +170,14 @@ const OrderDetailPage: React.FC = () => {
           <Alert variant="info">{t('orderDetail.returnRequested', { date: formatDate(order.returnRequestedAt) })}</Alert>
         )}
 
+        {order.bankTransfer && (
+          <Alert variant="warning">
+            <Alert.Heading as="h5">{t('bankTransfer.pendingTitle')}</Alert.Heading>
+            <p className="mb-2">{t('bankTransfer.pendingMessage')}</p>
+            <BankTransferDetails details={order.bankTransfer} />
+          </Alert>
+        )}
+
         <Row className="mb-4">
           <Col md={6} className="mb-3">
             <Card className="h-100">
@@ -239,7 +248,9 @@ const OrderDetailPage: React.FC = () => {
                   <tr key={i}>
                     <td>
                       {line.thumbnailUrl
-                        ? <img src={line.thumbnailUrl} alt={line.productName} style={{ width: 54, height: 36, objectFit: 'cover', borderRadius: 6, border: '1px solid #e9ecef' }} />
+                        ? (line.variantId && !line.giftCard
+                          ? <Link to={`/variant/${line.variantId}`}><img src={line.thumbnailUrl} alt={line.productName} style={{ width: 54, height: 36, objectFit: 'cover', borderRadius: 6, border: '1px solid #e9ecef' }} /></Link>
+                          : <img src={line.thumbnailUrl} alt={line.productName} style={{ width: 54, height: 36, objectFit: 'cover', borderRadius: 6, border: '1px solid #e9ecef' }} />)
                         : <div style={{ width: 44, height: 44, background: '#f8f9fa', borderRadius: 6, border: '1px solid #e9ecef', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>{line.giftCard ? <FaGift className="text-primary" /> : '📦'}</div>
                       }
                     </td>
@@ -259,7 +270,12 @@ const OrderDetailPage: React.FC = () => {
                         </>
                       ) : (
                         <>
-                      <div className="fw-semibold small">{line.productName}</div>
+                      <div className="fw-semibold small">
+                        {/* Back to the bought variant: to buy more of it, or to review it. */}
+                        {line.variantId
+                          ? <Link to={`/variant/${line.variantId}`} className="text-reset">{line.productName}</Link>
+                          : line.productName}
+                      </div>
                       <div className="text-muted" style={{ fontSize: 11 }}>{line.productCode}</div>
                         </>
                       )}
@@ -332,7 +348,7 @@ const OrderDetailPage: React.FC = () => {
         <Modal.Body>
           {cancelError && <Alert variant="danger" className="py-2">{cancelError}</Alert>}
           <p>{t('orderDetail.confirmCancel')}</p>
-          <Form.Group>
+          <Form.Group controlId="orderdetail-cancelreasonlabel">
             <Form.Label>{t('orderDetail.cancelReasonLabel')}</Form.Label>
             <Form.Control
               as="textarea"
@@ -360,7 +376,7 @@ const OrderDetailPage: React.FC = () => {
         <Modal.Body>
           {returnError && <Alert variant="danger" className="py-2">{returnError}</Alert>}
           <p>{t('orderDetail.returnPrompt')}</p>
-          <Form.Group>
+          <Form.Group controlId="orderdetail-returnreasonlabel">
             <Form.Label>{t('orderDetail.returnReasonLabel')}</Form.Label>
             <Form.Control
               as="textarea"

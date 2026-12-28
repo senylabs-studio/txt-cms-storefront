@@ -1,6 +1,6 @@
 {
   "header": {
-    "freeShipping": "Enviament gratuït en teixits de més de 50 €",
+    "freeShipping": "Enviament gratuït en teixits de més de {{amount}}",
     "myAccount": "El meu compte",
     "myOrders": "Les meves comandes",
     "loginToExistingAccount": "Iniciar sessió amb un altre compte",
@@ -58,7 +58,7 @@
     "couponDiscount": "Cupó {{code}}",
     "couponApplyError": "No s'ha pogut aplicar el cupó.",
     "couponApplySuccess": "Cupó aplicat correctament.",
-    "recargoEquivalencia": "Recàrrec d'equivalència ({{percent}}%)",
+    "recargoEquivalencia": "Recàrrec d'equivalència ({{percent}})",
     "giftCardTitle": "Tens una targeta regal?",
     "giftCardPlaceholder": "Codi de la targeta",
     "giftCardApply": "Fer servir",
@@ -229,11 +229,11 @@
     "shippingAddress": "Adreça d'enviament",
     "selectAddress": "-- Seleccionar --",
     "billingAddress": "Adreça de facturació",
-    "sameBilling": "-- Igual que enviament --",
+    "billingSameAsShipping": "Facturar a la mateixa adreça",
     "orderNotes": "Notes de la comanda",
     "notesPlaceholder": "Instruccions especials...",
     "loading": "Carregant...",
-    "proceed": "Anar al pagament",
+    "proceed": "Pagar amb targeta",
     "securePayment": "Pagament segur",
     "backToDetails": "← Tornar als detalls",
     "orderSummary": "Resum de la comanda",
@@ -245,15 +245,15 @@
     "processing": "Processant...",
     "pay": "Pagar {{amount}}",
     "notAvailable": "No disponible",
-    "freeShippingFrom": "Enviament gratuït a partir de {{threshold}}",
-    "missingForFree": "(et falten {{missing}})",
+    "missingForFree": "Et falten {{missing}} per a l'enviament gratuït (a partir de {{threshold}})",
+    "haveCode": "Tens un codi de descompte o una targeta regal?",
+    "vatIncluded": "IVA inclòs",
     "noShippingRate": "No hi ha tarifa d'enviament disponible per a aquest país. Contacta amb nosaltres.",
     "paymentError": "Error processant el pagament",
     "initError": "Error en iniciar el pagament",
     "estimatedDeliveryRange": "Lliurament estimat: {{min}}–{{max}} dies feiners",
     "estimatedDeliveryExact": "Lliurament estimat: {{days}} dies feiners",
     "loadAddressesError": "No s'han pogut carregar les teves adreces.",
-    "orPayWith": "o paga amb",
     "paypalDeclined": "PayPal no ha acceptat aquest mètode de pagament. No s'ha fet cap càrrec: torna-ho a provar amb un altre.",
     "paypalUnconfirmed": "No hem pogut confirmar el teu pagament amb PayPal. Si s'ha completat, rebràs el correu de confirmació de la comanda d'aquí a uns minuts i el veuràs a Les meves comandes; no el tornis a pagar.",
     "paypalError": "No s'ha pogut completar el pagament amb PayPal. No s'ha fet cap càrrec.",
@@ -278,6 +278,16 @@
       "terms": "condicions de venda",
       "withdrawal": "Retalls i articles per unitats: tens 14 dies per desistir. Les teles tallades a mida no admeten desistiment (art. 103 c del TRLGDCU), tot i que n’acceptem la devolució si assumeixes les despeses d’enviament d’anada i tornada.",
       "withdrawalLink": "Desistiment i devolucions"
+    },
+    "payByTransfer": "Confirmar la comanda i pagar per transferència",
+    "paymentMethod": "Forma de pagament",
+    "method": {
+      "card": "Targeta",
+      "cardHint": "Pagament segur a la passarel·la del nostre banc (Redsys). Introdueixes les dades a la pàgina següent.",
+      "paypal": "PayPal",
+      "paypalHint": "S'obre la finestra de PayPal per confirmar el pagament, sense sortir de la botiga.",
+      "transfer": "Transferència bancària",
+      "transferHint": "Et donem les dades bancàries en confirmar. Reservem la teva comanda 5 dies; la preparem quan rebem el pagament."
     }
   },
   "checkoutSuccess": {
@@ -470,6 +480,7 @@
     "add": "Afegir a favorits",
     "removeError": "No s'ha pogut eliminar de preferits.",
     "toggleError": "No s'ha pogut actualitzar preferits.",
+    "savedAfterLogin": "Desat als teus favorits.",
     "loadError": "No s'han pogut carregar els teus preferits."
   },
   "board": {
@@ -515,6 +526,14 @@
     "reviewCount": "({{count}} ressenyes)",
     "reviewCount_one": "({{count}} ressenya)",
     "reviewsTitle": "Ressenyes de clients",
+    "yourReviewBadge": "La teva ressenya",
+    "editShort": "Editar",
+    "reviewsVerifiedOnly": "Només de clients que l'han comprat",
+    "verifiedPurchase": "Compra verificada",
+    "reviewTotal": "{{count}} ressenyes",
+    "reviewTotal_one": "{{count}} ressenya",
+    "ratingBar": "{{stars}} estrelles: {{count}}",
+    "editReview": "Editar la teva ressenya",
     "noReviews": "Aquesta tela encara no té ressenyes.",
     "writeReview": "Escriu una ressenya",
     "editYourReview": "La teva ressenya",
@@ -530,6 +549,7 @@
     "widthUnit": "cm",
     "weightUnit": "g/m²",
     "offer": "OFERTA",
+    "saving": "Estalvies {{amount}} per metre",
     "ref": "Ref.",
     "priceUnit": "€/m",
     "inStock": "En estoc",
@@ -607,6 +627,9 @@
       "gots": "Certificat GOTS (Global Organic Textile Standard): fibres de cultiu ecològic, fabricació respectuosa amb el medi ambient i comerç socialment responsable."
     }
   },
+  "notFound": {
+    "home": "Anar a la portada"
+  },
   "landing": {
     "comingSoon": "Properament...",
     "browseCatalog": "Veure catàleg"
@@ -648,7 +671,7 @@
   "cookies": {
     "bannerLabel": "Avís de galetes",
     "bannerText": "Fem servir galetes tècniques, necessàries perquè la botiga funcioni (sessió, cistella, idioma). Les opcionals només s’activen si les acceptes.",
-    "learnMore": "Més informació",
+    "learnMore": "Política de galetes",
     "rejectAll": "Rebutjar",
     "configure": "Configurar",
     "acceptAll": "Acceptar tot",
@@ -789,5 +812,21 @@
       "confirm": "Donar-me de baixa",
       "success": "Fet: no t'enviarem més avisos de cistella."
     }
+  },
+  "bankTransfer": {
+    "amount": "Import",
+    "iban": "IBAN",
+    "holder": "Titular",
+    "concept": "Concepte",
+    "deadline": "Data límit",
+    "note": "Indica el concepte tal qual perquè identifiquem el teu pagament. Si no el rebem dins del termini, la comanda es cancel·larà. També te l'hem enviat per correu, amb la factura proforma.",
+    "copyIban": "Copiar l'IBAN",
+    "copyConcept": "Copiar el concepte",
+    "copied": "Copiat!",
+    "copyFailed": "No s'ha pogut copiar: selecciona-ho i copia-ho a mà.",
+    "successTitle": "Comanda reservada!",
+    "successMessage": "Per completar la comanda #{{orderId}}, fes una transferència amb aquestes dades. Tan bon punt la rebem la prepararem i t'enviarem la factura.",
+    "pendingTitle": "Pendent de transferència",
+    "pendingMessage": "Per completar aquesta comanda, fes una transferència amb aquestes dades."
   }
 }

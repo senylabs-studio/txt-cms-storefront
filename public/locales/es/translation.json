@@ -1,6 +1,6 @@
 {
   "header": {
-    "freeShipping": "Envío gratis en tejidos de más de 50 €",
+    "freeShipping": "Envío gratis en tejidos de más de {{amount}}",
     "myAccount": "Mi cuenta",
     "myOrders": "Mis pedidos",
     "loginToExistingAccount": "Iniciar sesión con otra cuenta",
@@ -58,7 +58,7 @@
     "couponDiscount": "Cupón {{code}}",
     "couponApplyError": "No se ha podido aplicar el cupón.",
     "couponApplySuccess": "Cupón aplicado correctamente.",
-    "recargoEquivalencia": "Recargo de equivalencia ({{percent}}%)",
+    "recargoEquivalencia": "Recargo de equivalencia ({{percent}})",
     "giftCardTitle": "¿Tienes una tarjeta regalo?",
     "giftCardPlaceholder": "Código de la tarjeta",
     "giftCardApply": "Usar",
@@ -229,11 +229,11 @@
     "shippingAddress": "Dirección de envío",
     "selectAddress": "-- Seleccionar --",
     "billingAddress": "Dirección de facturación",
-    "sameBilling": "-- Igual que envío --",
+    "billingSameAsShipping": "Facturar a la misma dirección",
     "orderNotes": "Notas del pedido",
     "notesPlaceholder": "Instrucciones especiales...",
     "loading": "Cargando...",
-    "proceed": "Ir al pago",
+    "proceed": "Pagar con tarjeta",
     "securePayment": "Pago seguro",
     "backToDetails": "← Volver a los detalles",
     "orderSummary": "Resumen del pedido",
@@ -245,15 +245,15 @@
     "processing": "Procesando...",
     "pay": "Pagar {{amount}}",
     "notAvailable": "No disponible",
-    "freeShippingFrom": "Envío gratis a partir de {{threshold}}",
-    "missingForFree": "(te faltan {{missing}})",
+    "missingForFree": "Te faltan {{missing}} para el envío gratis (a partir de {{threshold}})",
+    "haveCode": "¿Tienes un código de descuento o una tarjeta regalo?",
+    "vatIncluded": "IVA incluido",
     "noShippingRate": "No hay tarifa de envío disponible para este país. Contacta con nosotros.",
     "paymentError": "Error procesando el pago",
     "initError": "Error al iniciar el pago",
     "estimatedDeliveryRange": "Entrega estimada: {{min}}–{{max}} días laborables",
     "estimatedDeliveryExact": "Entrega estimada: {{days}} días laborables",
     "loadAddressesError": "No se pudieron cargar tus direcciones.",
-    "orPayWith": "o paga con",
     "paypalDeclined": "PayPal no ha aceptado ese método de pago. No se ha hecho ningún cargo: vuelve a intentarlo con otro.",
     "paypalUnconfirmed": "No hemos podido confirmar tu pago con PayPal. Si se ha completado, recibirás el email de confirmación del pedido en unos minutos y lo verás en Mis pedidos; no vuelvas a pagarlo.",
     "paypalError": "No se ha podido completar el pago con PayPal. No se ha hecho ningún cargo.",
@@ -278,6 +278,16 @@
       "terms": "condiciones de venta",
       "withdrawal": "Retales y artículos por unidades: tienes 14 días para desistir. Las telas cortadas a medida no admiten desistimiento (art. 103 c del TRLGDCU), aunque aceptamos su devolución si asumes los gastos de envío de ida y vuelta.",
       "withdrawalLink": "Desistimiento y devoluciones"
+    },
+    "payByTransfer": "Confirmar pedido y pagar por transferencia",
+    "paymentMethod": "Forma de pago",
+    "method": {
+      "card": "Tarjeta",
+      "cardHint": "Pago seguro en la pasarela de nuestro banco (Redsys). Introduces los datos en la página siguiente.",
+      "paypal": "PayPal",
+      "paypalHint": "Se abre la ventana de PayPal para confirmar el pago, sin salir de la tienda.",
+      "transfer": "Transferencia bancaria",
+      "transferHint": "Te damos los datos bancarios al confirmar. Reservamos tu pedido 5 días; lo preparamos al recibir el pago."
     }
   },
   "checkoutSuccess": {
@@ -470,6 +480,7 @@
     "add": "Añadir a favoritos",
     "removeError": "No se pudo eliminar de favoritos.",
     "toggleError": "No se pudo actualizar favoritos.",
+    "savedAfterLogin": "Guardado en tus favoritos.",
     "loadError": "No se han podido cargar tus favoritos."
   },
   "board": {
@@ -515,6 +526,14 @@
     "reviewCount": "({{count}} reseñas)",
     "reviewCount_one": "({{count}} reseña)",
     "reviewsTitle": "Reseñas de clientes",
+    "yourReviewBadge": "Tu reseña",
+    "editShort": "Editar",
+    "reviewsVerifiedOnly": "Solo de clientes que lo han comprado",
+    "verifiedPurchase": "Compra verificada",
+    "reviewTotal": "{{count}} reseñas",
+    "reviewTotal_one": "{{count}} reseña",
+    "ratingBar": "{{stars}} estrellas: {{count}}",
+    "editReview": "Editar tu reseña",
     "noReviews": "Esta tela aún no tiene reseñas.",
     "writeReview": "Escribe una reseña",
     "editYourReview": "Tu reseña",
@@ -530,6 +549,7 @@
     "widthUnit": "cm",
     "weightUnit": "gr/m²",
     "offer": "OFERTA",
+    "saving": "Ahorras {{amount}} por metro",
     "ref": "Ref.",
     "priceUnit": "€/m",
     "inStock": "En stock",
@@ -607,6 +627,9 @@
       "gots": "Certificado GOTS (Global Organic Textile Standard): fibras de cultivo ecológico, fabricación que respeta el medio ambiente y comercio socialmente responsable."
     }
   },
+  "notFound": {
+    "home": "Ir a la portada"
+  },
   "landing": {
     "comingSoon": "Próximamente...",
     "browseCatalog": "Ver catálogo"
@@ -648,7 +671,7 @@
   "cookies": {
     "bannerLabel": "Aviso de cookies",
     "bannerText": "Usamos cookies técnicas, necesarias para que la tienda funcione (sesión, carrito, idioma). Las opcionales solo se activan si las aceptas.",
-    "learnMore": "Más información",
+    "learnMore": "Política de cookies",
     "rejectAll": "Rechazar",
     "configure": "Configurar",
     "acceptAll": "Aceptar todo",
@@ -789,5 +812,21 @@
       "confirm": "Darme de baja",
       "success": "Listo: no te enviaremos más avisos de carrito."
     }
+  },
+  "bankTransfer": {
+    "amount": "Importe",
+    "iban": "IBAN",
+    "holder": "Titular",
+    "concept": "Concepto",
+    "deadline": "Fecha límite",
+    "note": "Indica el concepto tal cual para que identifiquemos tu pago. Si no lo recibimos en el plazo, el pedido se cancelará. También te lo hemos enviado por email, con la factura proforma.",
+    "copyIban": "Copiar IBAN",
+    "copyConcept": "Copiar concepto",
+    "copied": "¡Copiado!",
+    "copyFailed": "No se ha podido copiar: selecciónalo y cópialo a mano.",
+    "successTitle": "¡Pedido reservado!",
+    "successMessage": "Para completar el pedido #{{orderId}}, haz una transferencia con estos datos. En cuanto la recibamos lo prepararemos y te enviaremos la factura.",
+    "pendingTitle": "Pendiente de transferencia",
+    "pendingMessage": "Para completar este pedido, haz una transferencia con estos datos."
   }
 }

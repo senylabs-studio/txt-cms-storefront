@@ -74,6 +74,9 @@ export async function buildMeta(pathname, getJson) {
           jsonLd: productLd({ name: v.title, description: cleanText(v.description), image, sku: v.code,
             brand: siteName, price: v.price, inStock: v.inStock, averageRating: v.averageRating, reviewCount: v.reviewCount,
             shipping: shippingLd(v) }),
+          // The page's main photo, as it shows it: found only once the app has asked for the variant,
+          // it started downloading at 5.7 s on a phone (2026-10-24). Preloaded with the HTML.
+          preloadImage: typeof v.displayImageUrl === 'string' && /^https?:\/\//.test(v.displayImageUrl) ? v.displayImageUrl : undefined,
           // Inicio › product › this variant (the results show the trail instead of the URL).
           breadcrumb: v.productSlug ? [
             { name: siteName, path: '/' },
@@ -114,7 +117,7 @@ export async function buildMeta(pathname, getJson) {
   if (segments.length > 0) return base;
   const home = { ...base, jsonLd: storeLd(site) };
   const hero = await homeHeroImage(getJson).catch(() => null);
-  return hero ? { ...home, preloadImage: hero } : home;
+  return hero ? { ...home, preloadImage: hero.url, preloadImagePhone: hero.phoneUrl } : home;
 }
 
 /** The home banner's first photo when the banner opens the page: it paints first (the LCP), but as
@@ -124,8 +127,11 @@ async function homeHeroImage(getJson) {
   const blocks = await getJson('/storefront/home');
   if (!Array.isArray(blocks)) return null;
   const first = blocks.filter(b => b?.isActive !== false).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
-  const url = first?.type === 'Banner' ? first.config?.slides?.[0]?.imageUrl : null;
-  return typeof url === 'string' && /^https?:\/\//.test(url) ? url : null;
+  const slide = first?.type === 'Banner' ? first.config?.slides?.[0] : null;
+  const web = (u) => typeof u === 'string' && /^https?:\/\//.test(u) ? u : undefined;
+  const url = web(slide?.imageUrl);
+  // Its centre cut for phones, when the API has made it: the phone preloads that one instead.
+  return url ? { url, phoneUrl: web(slide?.mobileImageUrl) } : null;
 }
 
 /** schema.org Product for search results (price, availability). Prices are per metre / unit in EUR. */
@@ -195,7 +201,38 @@ function storeLd(site) {
   };
 }
 
-/** JSON for a <script> block: "<" escaped so CMS text can't close the tag. */
+/** The page's main photo, preloaded. With a phone cut, each screen preloads only its own one: the
+ *  same 480 px breakpoint as the banner's media query (LandingPage.css). */
+export const PHONE_MEDIA = '(max-width: 480px)';
+const preloadLinks = (meta) => {
+  if (!meta.preloadImage) return [];
+  const link = (href, media) => `<link rel="preload" as="image" href="${escapeHtml(href)}"${media ? ` media="${media}"` : ''} fetchpriority="high" />`;
+  return meta.preloadImagePhone
+    ? [link(meta.preloadImagePhone, PHONE_MEDIA), link(meta.preloadImage, '(min-width: 481px)')]
+    : [link(meta.preloadImage)];
+};
+
+/** Data for the first paint, in the page itself. Data, not code (type application/json), tagged
+ *  with its language: the app uses it only when it matches the language it opens in, and still
+ *  asks the API (src/utils/pageData.ts). "<" escaped so CMS text can't close the tag. */
+const pageDataScript = (id, data, lang) =>
+  `<script id="${id}" type="application/json" data-lang="${escapeHtml(lang)}">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
+
+/** The home blocks: the home used to wait for the app to load and then ask the API before painting
+ *  anything (the banner image was downloaded at 2.5 s and painted at 10.6 s on a phone, 2026-10-24). */
+export const homeBlocksScript = (blocks, lang) => Array.isArray(blocks) ? pageDataScript('home-blocks', blocks, lang) : '';
+
+/** The shop settings, on every page: the header showed the default «TXT Shop» and colour until the
+ *  app had asked the API for the logo (2026-10-26). */
+export const siteSettingsScript = (settings, lang) =>
+  settings && typeof settings === 'object' && !Array.isArray(settings) ? pageDataScript('site-settings', settings, lang) : '';
+
+/** The logo, fetched with the CSS instead of after the app has run. Not high priority: the page's
+ *  main photo goes first. */
+const logoPreload = (settings) => typeof settings?.logoUrl === 'string' && /^https?:\/\//.test(settings.logoUrl)
+  ? `<link rel="preload" as="image" href="${escapeHtml(settings.logoUrl)}" />`
+  : '';
+
 const ldScript = (data, url) => data
   ? `<script type="application/ld+json">${JSON.stringify(url ? { ...data, url, ...(data.offers ? { offers: { ...data.offers, url } } : {}) } : data).replace(/</g, '\\u003c')}</script>`
   : '';
@@ -246,12 +283,52 @@ export function safeDecode(segment) {
   try { return decodeURIComponent(segment); } catch { return segment; }
 }
 
+// The shop in Catalan and English lives at the same paths with ?lng=ca|en (what i18n reads first),
+// so each language is its own URL for search engines; Spanish, the default, has no parameter.
+export const ALT_LANGUAGES = ['ca', 'en'];
+
+/** The ?lng= of a request when it's one of the other languages, else null (Spanish). */
+export const requestLanguage = (searchParams) => {
+  const lng = searchParams.get('lng');
+  return ALT_LANGUAGES.includes(lng) ? lng : null;
+};
+
+/** The page's URL in a language: Spanish without ?lng, the others with it. */
+export const languageUrl = (origin, pathname, lng) => `${origin}${pathname}${lng ? `?lng=${lng}` : ''}`;
+
+/** hreflang alternates for a page: each language's URL, Spanish as x-default. Catalan and English
+ * pages were invisible to search engines (only ever served in Spanish, no alternates; 2026-10-19). */
+export const languageAlternates = (origin, pathname) => [
+  { hreflang: 'es', href: languageUrl(origin, pathname, null) },
+  ...ALT_LANGUAGES.map(lng => ({ hreflang: lng, href: languageUrl(origin, pathname, lng) })),
+  { hreflang: 'x-default', href: languageUrl(origin, pathname, null) },
+];
+
+/** The API's sitemap (Spanish URLs) with every page also listed in Catalan and English, each
+ * entry carrying the xhtml:link alternates of all three (Google's sitemap hreflang format). */
+export function sitemapWithLanguages(xml) {
+  const urlBlocks = [...xml.matchAll(/<url>\s*<loc>([^<]+)<\/loc>([\s\S]*?)<\/url>/g)];
+  if (urlBlocks.length === 0) return xml;
+  const links = (loc) => ['es', ...ALT_LANGUAGES, 'x-default']
+    .map(h => `    <xhtml:link rel="alternate" hreflang="${h}" href="${withLng(loc, h === 'es' || h === 'x-default' ? null : h)}" />`)
+    .join('\n');
+  const entries = urlBlocks.flatMap(([, loc, rest]) => [null, ...ALT_LANGUAGES].map(lng =>
+    `  <url>\n    <loc>${withLng(loc, lng)}</loc>${rest.replace(/\s+$/, '')}\n${links(loc)}\n  </url>`));
+  return '<?xml version="1.0" encoding="UTF-8"?>\n'
+    + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+    + entries.join('\n') + '\n</urlset>\n';
+}
+// A sitemap <loc> is XML-escaped: a query string's & is &amp;.
+const withLng = (loc, lng) => (lng ? `${loc}${loc.includes('?') ? '&amp;' : '?'}lng=${lng}` : loc);
+
 /** Writes the preview into index.html: replaces <title> and the description, adds og:/twitter: tags,
- * the canonical URL, and noindex on a page that doesn't exist. */
-export function injectMeta(html, meta, url) {
+ * the canonical URL, the hreflang alternates and the page's language, and noindex on a page that
+ * doesn't exist. */
+export function injectMeta(html, meta, url, { lang = 'es', alternates = [], homeBlocks = null, siteSettings = null } = {}) {
   const tags = [
     meta.notFound ? '<meta name="robots" content="noindex" />' : '',
     url && !meta.notFound ? `<link rel="canonical" href="${escapeHtml(url)}" />` : '',
+    ...(meta.notFound ? [] : alternates.map(a => `<link rel="alternate" hreflang="${a.hreflang}" href="${escapeHtml(a.href)}" />`)),
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,
     `<meta property="og:site_name" content="${escapeHtml(meta.siteName)}" />`,
     `<meta property="og:type" content="${escapeHtml(meta.type)}" />`,
@@ -262,11 +339,15 @@ export function injectMeta(html, meta, url) {
     `<meta name="twitter:card" content="${meta.image ? 'summary_large_image' : 'summary'}" />`,
     meta.notFound ? '' : ldScript(meta.jsonLd, url),
     meta.notFound ? '' : ldScript(breadcrumbLd(meta.breadcrumb, url)),
-    meta.preloadImage ? `<link rel="preload" as="image" href="${escapeHtml(meta.preloadImage)}" fetchpriority="high" />` : '',
+    ...preloadLinks(meta),
+    logoPreload(siteSettings),
+    siteSettingsScript(siteSettings, lang),
+    homeBlocksScript(homeBlocks, lang),
   ].filter(Boolean).join('\n    ');
   // Replacer functions, not strings: a "$'" or "$&" in a CMS title is a replacement pattern in a
   // string and used to splice parts of index.html into the <title> (audit 2026-10-08).
   return html
+    .replace(/<html lang="[^"]*">/, () => `<html lang="${escapeHtml(lang)}">`)
     .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${escapeHtml(meta.title)}</title>`)
     .replace(/<meta name="description"[^>]*>/, () => tags);
 }

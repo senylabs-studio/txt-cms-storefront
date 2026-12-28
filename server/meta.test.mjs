@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildMeta, injectMeta, cleanText, createJsonCache, NOT_FOUND, isLocalPath, requestHost, categoryRedirect, legacyAnswer, pickEncoding, canonicalPath, etagFor, isNotModified } from './meta.mjs';
+import { buildMeta, injectMeta, homeBlocksScript, siteSettingsScript, cleanText, createJsonCache, NOT_FOUND, isLocalPath, requestHost, categoryRedirect, legacyAnswer, pickEncoding, canonicalPath, etagFor, isNotModified, requestLanguage, languageAlternates, sitemapWithLanguages } from './meta.mjs';
 
 const site = { siteName: 'Tejidos Pulido', siteDescription: 'Tu tienda de tejidos de confianza.', logoUrl: 'https://cdn/logo.png' };
 const api = (routes) => async (path) => (path === '/storefront/site-settings' ? site : routes[path] ?? null);
@@ -24,6 +24,54 @@ describe('share preview meta', () => {
     expect(home).toMatchObject({ title: 'Tejidos Pulido', description: 'Tu tienda de tejidos de confianza.', image: 'https://cdn/logo.png' });
     expect((await buildMeta('/cart', api({}))).title).toBe('Tejidos Pulido');
     expect((await buildMeta('/variant/999', api({}))).title).toBe('Tejidos Pulido');
+  });
+
+  // 2026-10-24: the variant page's main photo started downloading at 5.7 s on a phone.
+  it('preloads the photo a variant page shows first (its resized copy), not the original', async () => {
+    const meta = await buildMeta('/variant/42', api({
+      '/storefront/products/variants/42/meta': { title: 'T', imageUrl: 'https://cdn/v42.jpg', displayImageUrl: 'https://cdn/v42-1152.webp' },
+    }));
+    expect(meta.image).toBe('https://cdn/v42.jpg'); // link previews keep the original
+    expect(meta.preloadImage).toBe('https://cdn/v42-1152.webp');
+    // An API without the field (not deployed yet): no preload, nothing breaks.
+    const old = await buildMeta('/variant/42', api({ '/storefront/products/variants/42/meta': { title: 'T', imageUrl: 'https://cdn/v42.jpg' } }));
+    expect(old.preloadImage).toBeUndefined();
+  });
+
+  // 2026-10-24: the home painted its banner at 10.6 s on a phone, waiting for the app to ask the API.
+  it('puts the home blocks in the page as data, tagged with their language and safe in HTML', () => {
+    const blocks = [{ type: 'RichText', config: { html: '</script><script>alert(1)</script>' } }];
+    const tag = homeBlocksScript(blocks, 'ca');
+    expect(tag).toMatch(/^<script id="home-blocks" type="application\/json" data-lang="ca">/);
+    expect(tag.slice(0, -'</script>'.length)).not.toContain('</script>'); // the content can't close the tag
+    const json = tag.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '');
+    expect(JSON.parse(json)).toEqual(blocks);
+    expect(homeBlocksScript(null, 'es')).toBe('');
+    const html = injectMeta('<head><title>x</title>\n<meta name="description" content="x" /></head>', { title: 'T', description: 'd', siteName: 'S', type: 'website' }, null, { homeBlocks: blocks });
+    expect(html).toContain('id="home-blocks"');
+  });
+
+  // 2026-10-26: the header showed «TXT Shop» and the default colour until the app asked the API.
+  it('puts the shop settings in every page and preloads the logo, but not a logo from a non-web URL', () => {
+    const head = '<head><title>x</title>\n<meta name="description" content="x" /></head>';
+    const meta = { title: 'T', description: 'd', siteName: 'S', type: 'website' };
+    const html = injectMeta(head, meta, null, { lang: 'en', siteSettings: { siteName: 'Tejidos <Pulido>', logoUrl: 'https://cdn/logo.png' } });
+    expect(html).toContain('<link rel="preload" as="image" href="https://cdn/logo.png" />');
+    expect(html).toContain('<script id="site-settings" type="application/json" data-lang="en">');
+    expect(html).not.toContain('<Pulido>');
+    expect(injectMeta(head, meta, null, { siteSettings: { logoUrl: 'javascript:alert(1)' } })).not.toContain('rel="preload"');
+    expect(siteSettingsScript(null, 'es')).toBe('');
+    expect(siteSettingsScript(Symbol.for('storefront.notFound'), 'es')).toBe('');
+  });
+
+  // 2026-10-24: a phone downloaded the whole 430 KB banner photo to show its centre.
+  it('preloads the banner\'s phone cut on phones and the full photo elsewhere, never both', async () => {
+    const home = await buildMeta('/', api({ '/storefront/home': [{ type: 'Banner', isActive: true, sortOrder: 0,
+      config: { slides: [{ imageUrl: 'https://cdn/hero.webp', mobileImageUrl: 'https://cdn/hero-phone.webp' }] } }] }));
+    expect(home.preloadImagePhone).toBe('https://cdn/hero-phone.webp');
+    const html = injectMeta('<head><title>x</title>\n<meta name="description" content="x" /></head>', home, 'https://shop/');
+    expect(html).toContain('<link rel="preload" as="image" href="https://cdn/hero-phone.webp" media="(max-width: 480px)" fetchpriority="high" />');
+    expect(html).toContain('<link rel="preload" as="image" href="https://cdn/hero.webp" media="(min-width: 481px)" fetchpriority="high" />');
   });
 
   it('preloads the home banner photo when the banner opens the page', async () => {
@@ -284,5 +332,44 @@ describe('server helpers', () => {
     expect(canonicalPath('/cortinas')).toBeNull();
     expect(canonicalPath('/')).toBeNull();
     expect(canonicalPath('//')).toBe('/');
+  });
+});
+
+// 2026-10-19: Catalan and English were invisible to search engines (always served in Spanish, no
+// alternates). Each language is its own URL (?lng=ca|en) with hreflang links between the three.
+describe('languages for search engines', () => {
+  it('reads only the other languages from ?lng (Spanish has none)', () => {
+    expect(requestLanguage(new URLSearchParams('lng=ca'))).toBe('ca');
+    expect(requestLanguage(new URLSearchParams('lng=en&x=1'))).toBe('en');
+    expect(requestLanguage(new URLSearchParams('lng=es'))).toBeNull();
+    expect(requestLanguage(new URLSearchParams('lng=fr'))).toBeNull();
+    expect(requestLanguage(new URLSearchParams(''))).toBeNull();
+  });
+
+  it('writes the page language, its own canonical and the hreflang alternates', () => {
+    const html = '<!doctype html><html lang="es"><head><title>x</title>\n<meta name="description" content="x" /></head></html>';
+    const out = injectMeta(html, { siteName: 'S', title: 'Franel·la', description: 'd', type: 'website', image: null },
+      'https://shop/franela?lng=ca', { lang: 'ca', alternates: languageAlternates('https://shop', '/franela') });
+    expect(out).toContain('<html lang="ca">');
+    expect(out).toContain('<link rel="canonical" href="https://shop/franela?lng=ca" />');
+    expect(out).toContain('<link rel="alternate" hreflang="es" href="https://shop/franela" />');
+    expect(out).toContain('<link rel="alternate" hreflang="ca" href="https://shop/franela?lng=ca" />');
+    expect(out).toContain('<link rel="alternate" hreflang="en" href="https://shop/franela?lng=en" />');
+    expect(out).toContain('<link rel="alternate" hreflang="x-default" href="https://shop/franela" />');
+  });
+
+  it('gives a missing page no alternates', () => {
+    const out = injectMeta('<html lang="es"><title>x</title><meta name="description" content="x" />', { siteName: 'S', title: 'T', description: 'd', type: 'website', notFound: true },
+      'https://shop/nope', { alternates: languageAlternates('https://shop', '/nope') });
+    expect(out).not.toContain('hreflang');
+  });
+
+  it('lists every sitemap page in the three languages, each with all the alternates', () => {
+    const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>https://shop/franela</loc>\n  </url>\n</urlset>';
+    const out = sitemapWithLanguages(xml);
+    expect(out).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
+    expect(out.match(/<url>/g)).toHaveLength(3);
+    expect(out).toContain('<loc>https://shop/franela?lng=en</loc>');
+    expect(out.match(/hreflang="ca" href="https:\/\/shop\/franela\?lng=ca"/g)).toHaveLength(3);
   });
 });

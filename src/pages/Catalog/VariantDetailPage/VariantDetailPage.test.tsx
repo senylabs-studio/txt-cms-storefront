@@ -1,13 +1,14 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, createMemoryRouter, RouterProvider } from 'react-router-dom';
 import VariantDetailPage from './VariantDetailPage';
 import type { StorefrontVariantDetail, ProductReview, PaginatedResponse } from '../../../types';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, opts?: { count?: number }) => opts?.count != null ? `${key}(${opts.count})` : key,
+    t: (key: string, opts?: { count?: number; amount?: string }) =>
+      opts?.count != null ? `${key}(${opts.count})` : opts?.amount != null ? `${key}(${opts.amount})` : key,
     i18n: { language: 'en' },
   }),
 }));
@@ -59,8 +60,8 @@ const { getVariantReviews, getMyReview, submitReview } = vi.hoisted(() => ({
 }));
 vi.mock('../../../services/reviewService', () => ({ getVariantReviews, getMyReview, submitReview }));
 
-const renderPage = (variantId = '1') => render(
-  <MemoryRouter initialEntries={[`/variant/${variantId}`]}>
+const renderPage = (variantId = '1', hash = '') => render(
+  <MemoryRouter initialEntries={[`/variant/${variantId}${hash}`]}>
     <Routes><Route path="/variant/:id" element={<VariantDetailPage />} /></Routes>
   </MemoryRouter>,
 );
@@ -91,6 +92,21 @@ describe('VariantDetailPage reviews', () => {
     renderPage();
 
     expect(await screen.findByText('product.reviewCount(8)')).toBeInTheDocument();
+  });
+
+  // 2026-10-18: the reviews section sits right under the description, with the average, the
+  // count and a bar per star, and the stars by the title jump to it.
+  it('summarises the reviews with a bar per star, linked from the stars by the title', async () => {
+    getVariantById.mockResolvedValue(variant({ averageRating: 4.666, reviewCount: 3, ratingCounts: [0, 0, 0, 1, 2], description: 'Franela suave' }));
+    renderPage();
+
+    expect(await screen.findByText('4.7')).toBeInTheDocument();
+    expect(screen.getByText('product.reviewTotal(3)')).toBeInTheDocument();
+    expect(screen.getAllByText('product.ratingBar(2)')).toHaveLength(1);
+    expect(screen.getByText('product.reviewCount(3)').closest('a')).toHaveAttribute('href', '#reviews');
+    const section = document.getElementById('reviews')!;
+    const description = screen.getAllByText('product.description')[0];
+    expect(description.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('hides the rating summary when there are no reviews yet', async () => {
@@ -128,6 +144,54 @@ describe('VariantDetailPage reviews', () => {
     expect(screen.queryByText('product.writeReview')).not.toBeInTheDocument();
   });
 
+  // The review emails link to the page with #reviews: the form must be open on arrival, and a
+  // visitor who isn't logged in (email opened on another device) is sent to log in and back.
+  it('opens the review form when arriving with #reviews from a review email', async () => {
+    getVariantById.mockResolvedValue(variant());
+    getMyReview.mockResolvedValue({ hasPurchased: true, review: null });
+    Element.prototype.scrollIntoView = vi.fn(); // jsdom has none; the page scrolls to #reviews
+    renderPage('1', '#reviews');
+
+    expect(await screen.findByPlaceholderText('product.reviewCommentPlaceholder')).toBeInTheDocument();
+  });
+
+  it('sets the rating tapped in the email (?valorar=4)', async () => {
+    getVariantById.mockResolvedValue(variant());
+    getMyReview.mockResolvedValue({ hasPurchased: true, review: null });
+    Element.prototype.scrollIntoView = vi.fn();
+    renderPage('1', '?valorar=4#reviews');
+
+    await screen.findByPlaceholderText('product.reviewCommentPlaceholder');
+    expect(screen.getByRole('radio', { name: 'product.ratingOf' , checked: true })).toBeInTheDocument();
+    expect(screen.getAllByRole('radio').filter(r => r.getAttribute('aria-checked') === 'true')).toHaveLength(1);
+    expect(screen.getAllByRole('radio')[3]).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('closes the form once a review sent from the email link is saved (it reopened at the email\'s star)', async () => {
+    getVariantById.mockResolvedValue(variant());
+    getMyReview.mockResolvedValue({ hasPurchased: true, review: null });
+    submitReview.mockResolvedValue({ id: 9, customerName: 'Jane', rating: 4, comment: 'Bien', createdAt: '2026-01-15T00:00:00.000Z' });
+    Element.prototype.scrollIntoView = vi.fn();
+    renderPage('1', '?valorar=4#reviews');
+
+    await screen.findByPlaceholderText('product.reviewCommentPlaceholder');
+    fireEvent.click(screen.getByText('product.submitReview'));
+
+    expect(await screen.findByText('product.reviewSaved')).toBeInTheDocument();
+    // The reopening came a render later: let the effects run before looking.
+    await act(() => new Promise(r => setTimeout(r, 100)));
+    expect(screen.queryByPlaceholderText('product.reviewCommentPlaceholder')).not.toBeInTheDocument();
+  });
+
+  it('offers a logged-out visitor to log in to write a review, coming back to the reviews', async () => {
+    mockAuth.isAuthenticated = false;
+    getVariantById.mockResolvedValue(variant());
+    renderPage();
+
+    const link = await screen.findByRole('link', { name: 'product.writeReview' });
+    expect(link).toHaveAttribute('href', `/login?from=${encodeURIComponent('/variant/1#reviews')}`);
+  });
+
   it('does not fetch "mine" when the visitor is not authenticated', async () => {
     mockAuth.isAuthenticated = false;
     getVariantById.mockResolvedValue(variant());
@@ -143,16 +207,50 @@ describe('VariantDetailPage reviews', () => {
     submitReview.mockResolvedValue({ id: 9, customerName: 'Jane', rating: 4, comment: 'Bien', createdAt: '2026-01-15T00:00:00.000Z' });
     renderPage();
 
-    expect(await screen.findByText('product.writeReview')).toBeInTheDocument();
+    // The form opens from «Escribir una reseña» (2026-10-18: reviews moved under the description).
+    fireEvent.click(await screen.findByRole('button', { name: 'product.writeReview' }));
 
     // Click the 4th star to set the rating
-    const stars = document.querySelectorAll('.vdp-reviews svg');
+    const stars = document.querySelectorAll('.vdp-rv-form svg');
     fireEvent.click(stars[3]);
     fireEvent.change(screen.getByPlaceholderText('product.reviewCommentPlaceholder'), { target: { value: 'Bien' } });
     fireEvent.click(screen.getByText('product.submitReview'));
 
     await waitFor(() => expect(submitReview).toHaveBeenCalledWith(1, 4, 'Bien'));
     expect(await screen.findByText('product.reviewSaved')).toBeInTheDocument();
+  });
+
+  // 2026-10-18: one review per customer and fabric — theirs heads the list, marked as theirs with
+  // «Editar», wherever it falls by date; saving closes the form.
+  it('lists the customer\'s own review first, with a button to edit it', async () => {
+    const mine = { id: 7, customerName: 'Emili', rating: 1, createdAt: '2026-10-18T17:29:00.000Z' };
+    getVariantById.mockResolvedValue(variant({ reviewCount: 2 }));
+    getVariantReviews.mockResolvedValue(reviewsPage([
+      { id: 3, customerName: 'Jane', rating: 5, comment: 'Excelente', createdAt: '2026-10-19T00:00:00.000Z' }, mine,
+    ]));
+    getMyReview.mockResolvedValue({ hasPurchased: true, review: mine });
+    renderPage();
+
+    await screen.findByText('product.yourReviewBadge');
+    const names = Array.from(document.querySelectorAll('.vdp-rv-item .fw-semibold')).map(e => e.textContent);
+    expect(names).toEqual(['Emili', 'Jane']);
+    fireEvent.click(screen.getByRole('button', { name: 'product.editShort' }));
+    expect(screen.getByText('product.editYourReview')).toBeInTheDocument();
+  });
+
+  it('closes the form once the review is saved, keeping the thanks', async () => {
+    getVariantById.mockResolvedValue(variant());
+    getMyReview.mockResolvedValue({ hasPurchased: true, review: null });
+    submitReview.mockResolvedValue({ id: 9, customerName: 'Jane', rating: 5, createdAt: '2026-01-15T00:00:00.000Z' });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'product.writeReview' }));
+    fireEvent.click(document.querySelectorAll('.vdp-rv-form svg')[4]);
+    fireEvent.click(screen.getByText('product.submitReview'));
+
+    expect(await screen.findByText('product.reviewSaved')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('product.reviewCommentPlaceholder')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'product.editReview' })).toBeInTheDocument();
   });
 
   it('prefills the form with the existing review and labels it as editing', async () => {
@@ -163,7 +261,9 @@ describe('VariantDetailPage reviews', () => {
     });
     renderPage();
 
-    expect(await screen.findByText('product.editYourReview')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'product.editReview' }));
+
+    expect(screen.getByText('product.editYourReview')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Ok')).toBeInTheDocument();
   });
 
@@ -356,13 +456,17 @@ describe('VariantDetailPage stale-response guard', () => {
       { initialEntries: ['/variant/1'] },
     );
     render(<RouterProvider router={router} />);
-    expect(await screen.findByDisplayValue('Genial')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'product.editReview' }));
+    expect(screen.getByDisplayValue('Genial')).toBeInTheDocument();
 
     router.navigate('/variant/2');
     await screen.findByText('Lino Verde');
     await waitFor(() => expect(getMyReview).toHaveBeenCalledWith(2));
     await new Promise(r => setTimeout(r, 0));
 
+    // The form closes on the new variant and opens empty.
+    expect(screen.queryByDisplayValue('Genial')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'product.writeReview' }));
     expect(screen.queryByDisplayValue('Genial')).not.toBeInTheDocument();
     expect(screen.queryByText('product.editYourReview')).not.toBeInTheDocument();
   });
@@ -531,5 +635,38 @@ describe('VariantDetailPage photos', () => {
     await screen.findByText('Tela Azul');
 
     expect(container.querySelector('.vdp-main-img')).toHaveAttribute('src', 'https://img/1-display.webp');
+  });
+});
+
+// 2026-10-26 (option A): a sale shows what a metre saves and the percentage under the price.
+describe('VariantDetailPage sale', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getVariantReviews.mockResolvedValue(reviewsPage([]));
+    getMyReview.mockResolvedValue({ hasPurchased: false, review: null });
+  });
+
+  it('says how much a metre saves and the percentage, rounded down', async () => {
+    getVariantById.mockResolvedValue(variant({ price: 8.95, originalPrice: 11.95 }));
+    const { container } = renderPage();
+    await screen.findByText('Tela Azul');
+
+    const saving = container.querySelector('.vdp-saving');
+    expect(saving?.textContent?.replace(/\s/g, ' ')).toMatch(/^product\.saving\(3,00 €\)−25 ?%$/);
+    expect(container.querySelector('.offer-badge')).toBeNull(); // the card label isn't repeated here
+  });
+
+  it('shows no saving line without a sale, nor for a group discount (it keeps its badge)', async () => {
+    getVariantById.mockResolvedValue(variant());
+    const { container, unmount } = renderPage();
+    await screen.findByText('Tela Azul');
+    expect(container.querySelector('.vdp-saving')).toBeNull();
+    unmount();
+
+    getVariantById.mockResolvedValue(variant({ price: 9, originalPrice: 10, discountPercent: 10 }));
+    const second = renderPage();
+    await screen.findByText('Tela Azul');
+    expect(second.container.querySelector('.vdp-saving')).toBeNull();
+    expect(screen.getByText('−10%')).toBeInTheDocument();
   });
 });

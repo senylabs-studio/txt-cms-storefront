@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Card, Badge, Button, InputGroup } from 'react-bootstrap';
+import { Card, Button, InputGroup } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { FaShoppingCart, FaCheck, FaTimes } from 'react-icons/fa';
 import { useTranslation } from 'react-i18next';
@@ -15,8 +15,12 @@ import { getApiErrorMessage } from '../../../utils/apiError';
 import '../ProductCard/ProductCard.css';
 import IconTooltip from '../../common/IconTooltip/IconTooltip';
 import NewBadge from '../../common/NewBadge/NewBadge';
+import OfferBadge from '../../common/OfferBadge/OfferBadge';
 import { variantCardTitle } from '../../../utils/variantTitle';
 import MetresInput from '../../common/MetresInput/MetresInput';
+
+// A card's rendered width: half the screen on phones, a third on tablets, then at most ~300px.
+const CARD_IMG_SIZES = '(max-width: 575px) 50vw, (max-width: 991px) 33vw, 300px';
 
 interface Props { variant: StorefrontVariant; }
 
@@ -75,16 +79,15 @@ const VariantCard: React.FC<Props> = ({ variant }) => {
           {variant.thumbnailUrl
             // Lazy: a catalog can list hundreds of cards (a phone loads more as it scrolls), and
             // only the ones near the screen should download.
-            ? <Card.Img variant="top" src={variant.thumbnailUrl} alt={variant.thumbnailAltText || variant.name} className="product-card-img" loading="lazy" decoding="async" />
+            // srcset: the 300px copy on phones (two cards a row, ~170 CSS px), the 600px above.
+            ? <Card.Img variant="top" src={variant.thumbnailUrl} alt={variant.thumbnailAltText || variant.name} className="product-card-img" loading="lazy" decoding="async"
+                srcSet={variant.smallThumbnailUrl ? `${variant.smallThumbnailUrl} 300w, ${variant.thumbnailUrl} 600w` : undefined}
+                sizes={variant.smallThumbnailUrl ? CARD_IMG_SIZES : undefined} />
             : <div className="product-card-placeholder">📦</div>}
           {(hasDiscount || variant.isNew) && (
             <div className="product-card-badges">
               {variant.isNew && <NewBadge />}
-              {hasDiscount && (
-                <Badge bg="danger" className="discount-badge">
-                  {hasGroupDiscount ? `−${variant.discountPercent}%` : t('product.offer')}
-                </Badge>
-              )}
+              <OfferBadge price={variant.price} originalPrice={variant.originalPrice} discountPercent={variant.discountPercent} />
             </div>
           )}
           {outOfStock && <div className="out-of-stock-overlay">{t('product.outOfStock')}</div>}
@@ -94,7 +97,7 @@ const VariantCard: React.FC<Props> = ({ variant }) => {
 
       <Card.Body className="d-flex flex-column">
         <div className="product-card-product">{productLabel}</div>
-        <Card.Title as="h6" className="product-card-name">
+        <Card.Title as="h2" className="product-card-name">
           <Link to={`/variant/${variant.id}`}>{title}</Link>
         </Card.Title>
         {(variant.width && variant.width > 0 || variant.composition) && (

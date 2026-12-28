@@ -255,21 +255,24 @@ const AccountPage: React.FC = () => {
   return (
     <MainLayout>
       <Container className="py-4">
-        <h2 className="fw-bold mb-4">{t('account.title')}</h2>
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+          <h2 className="fw-bold mb-0">{t('account.title')}</h2>
+          <Link to="/account/orders" className="btn btn-outline-secondary">{t('account.viewOrders')}</Link>
+        </div>
 
         <Row>
           {/* Profile */}
-          <Col lg={5} className="mb-4">
+          <Col lg={6} className="mb-4">
             <Card>
               <Card.Body>
                 <h5 className="fw-semibold mb-3"><FaUser className="me-2" />{t('account.personalData')}</h5>
                 {profileMsg && <Alert variant={profileMsg.type} className="py-2">{profileMsg.text}</Alert>}
                 <Form onSubmit={handleSaveProfile}>
-                  <Form.Group className="mb-3">
+                  <Form.Group controlId="account-name" className="mb-3">
                     <Form.Label>{t('account.name')}</Form.Label>
                     <Form.Control value={name} onChange={e => setName(e.target.value)} required />
                   </Form.Group>
-                  <Form.Group className="mb-3">
+                  <Form.Group controlId="account-email" className="mb-3">
                     <Form.Label>{t('account.email')}</Form.Label>
                     <div className="d-flex gap-2">
                       <Form.Control value={profile.email} disabled />
@@ -288,11 +291,11 @@ const AccountPage: React.FC = () => {
                       </Form.Text>
                     )}
                   </Form.Group>
-                  <Form.Group className="mb-3">
+                  <Form.Group controlId="account-phone" className="mb-3">
                     <Form.Label>{t('account.phone')}</Form.Label>
                     <Form.Control value={phone} onChange={e => setPhone(e.target.value)} />
                   </Form.Group>
-                  <Form.Group className="mb-3">
+                  <Form.Group controlId="account-taxid" className="mb-3">
                     <Form.Label>{t('account.taxId')}</Form.Label>
                     <Form.Control value={taxId} onChange={e => setTaxId(e.target.value)} />
                   </Form.Group>
@@ -303,9 +306,6 @@ const AccountPage: React.FC = () => {
                     {saving ? <Spinner size="sm" animation="border" /> : t('account.save')}
                   </Button>
                 </Form>
-
-                <hr />
-                <Link to="/account/orders" className="btn btn-outline-secondary btn-sm w-100">{t('account.viewOrders')}</Link>
               </Card.Body>
             </Card>
 
@@ -316,7 +316,7 @@ const AccountPage: React.FC = () => {
                   <h5 className="fw-semibold mb-3"><FaLock className="me-2" />{t('account.changePasswordTitle')}</h5>
                   {pwdMsg && <Alert variant={pwdMsg.type} className="py-2">{pwdMsg.text}</Alert>}
                   <Form onSubmit={handleChangePassword}>
-                    <Form.Group className="mb-3">
+                    <Form.Group controlId="account-currentpassword" className="mb-3">
                       <Form.Label>{t('account.currentPassword')}</Form.Label>
                       <PasswordInput
                         value={currentPassword}
@@ -325,7 +325,7 @@ const AccountPage: React.FC = () => {
                         feedback={pwdFieldErrors.currentPassword}
                       />
                     </Form.Group>
-                    <Form.Group className="mb-3">
+                    <Form.Group controlId="account-newpassword" className="mb-3">
                       <Form.Label>{t('account.newPassword')}</Form.Label>
                       <PasswordInput
                         showRules
@@ -335,7 +335,7 @@ const AccountPage: React.FC = () => {
                         feedback={pwdFieldErrors.newPassword}
                       />
                     </Form.Group>
-                    <Form.Group className="mb-3">
+                    <Form.Group controlId="account-confirmpassword" className="mb-3">
                       <Form.Label>{t('account.confirmPassword')}</Form.Label>
                       <PasswordInput
                         value={confirmPassword}
@@ -351,6 +351,47 @@ const AccountPage: React.FC = () => {
                 </Card.Body>
               </Card>
             )}
+
+          </Col>
+
+          {/* Addresses, newsletter and privacy */}
+          <Col lg={6} className="mb-4">
+            <Card>
+              <Card.Body>
+                <div className="d-flex justify-content-between align-items-center mb-3">
+                  <h5 className="fw-semibold mb-0"><FaMapMarkerAlt className="me-2" />{t('account.myAddresses')}</h5>
+                  <Button size="sm" variant="primary" onClick={openAddAddr}><FaPlus className="me-1" />{t('account.add')}</Button>
+                </div>
+
+                {addrListError && <Alert variant="danger" dismissible onClose={() => setAddrListError('')} className="py-2">{addrListError}</Alert>}
+
+                {profile.addresses.length === 0 ? (
+                  <p className="text-muted text-center py-3">{t('account.noAddresses')}</p>
+                ) : (
+                  profile.addresses.map(a => (
+                    <div key={a.id} className="border rounded p-3 mb-2 d-flex justify-content-between align-items-start">
+                      <div>
+                        <div className="fw-semibold">
+                          {a.alias}
+                          {a.isDefault && <Badge bg="primary" className="ms-2 fs-xs">{t('account.defaultBadge')}</Badge>}
+                        </div>
+                        <div className="text-muted small">{a.recipientName}</div>
+                        <div className="text-muted small">{a.street}, {a.postalCode} {a.city}{a.province ? `, ${a.province}` : ''}</div>
+                        <div className="text-muted small">{countryName(a.country)}{a.phone ? ` · ${a.phone}` : ''}</div>
+                      </div>
+                      <div className="d-flex gap-1 ms-2">
+                        <IconTooltip label={t('account.editAddress')}>
+                          <Button size="sm" variant="outline-secondary" aria-label={t('account.editAddress')} onClick={() => openEditAddr(a)}><FaEdit /></Button>
+                        </IconTooltip>
+                        <IconTooltip label={t('account.deleteAddress')}>
+                          <Button size="sm" variant="outline-danger" aria-label={t('account.deleteAddress')} onClick={() => setAddrToDelete(a.id)}><FaTrash /></Button>
+                        </IconTooltip>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </Card.Body>
+            </Card>
 
             {profile && (
               <Card className="mt-4">
@@ -392,46 +433,6 @@ const AccountPage: React.FC = () => {
               </Card.Body>
             </Card>
           </Col>
-
-          {/* Addresses */}
-          <Col lg={7} className="mb-4">
-            <Card>
-              <Card.Body>
-                <div className="d-flex justify-content-between align-items-center mb-3">
-                  <h5 className="fw-semibold mb-0"><FaMapMarkerAlt className="me-2" />{t('account.myAddresses')}</h5>
-                  <Button size="sm" variant="primary" onClick={openAddAddr}><FaPlus className="me-1" />{t('account.add')}</Button>
-                </div>
-
-                {addrListError && <Alert variant="danger" dismissible onClose={() => setAddrListError('')} className="py-2">{addrListError}</Alert>}
-
-                {profile.addresses.length === 0 ? (
-                  <p className="text-muted text-center py-3">{t('account.noAddresses')}</p>
-                ) : (
-                  profile.addresses.map(a => (
-                    <div key={a.id} className="border rounded p-3 mb-2 d-flex justify-content-between align-items-start">
-                      <div>
-                        <div className="fw-semibold">
-                          {a.alias}
-                          {a.isDefault && <Badge bg="primary" className="ms-2 fs-xs">{t('account.defaultBadge')}</Badge>}
-                        </div>
-                        <div className="text-muted small">{a.recipientName}</div>
-                        <div className="text-muted small">{a.street}, {a.postalCode} {a.city}{a.province ? `, ${a.province}` : ''}</div>
-                        <div className="text-muted small">{countryName(a.country)}{a.phone ? ` · ${a.phone}` : ''}</div>
-                      </div>
-                      <div className="d-flex gap-1 ms-2">
-                        <IconTooltip label={t('account.editAddress')}>
-                          <Button size="sm" variant="outline-secondary" aria-label={t('account.editAddress')} onClick={() => openEditAddr(a)}><FaEdit /></Button>
-                        </IconTooltip>
-                        <IconTooltip label={t('account.deleteAddress')}>
-                          <Button size="sm" variant="outline-danger" aria-label={t('account.deleteAddress')} onClick={() => setAddrToDelete(a.id)}><FaTrash /></Button>
-                        </IconTooltip>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </Card.Body>
-            </Card>
-          </Col>
         </Row>
       </Container>
 
@@ -443,7 +444,7 @@ const AccountPage: React.FC = () => {
         <Form onSubmit={handleUpdateEmail}>
           <Modal.Body>
             {emailError && <Alert variant="danger" className="py-2">{emailError}</Alert>}
-            <Form.Group className="mb-3">
+            <Form.Group controlId="account-newemail" className="mb-3">
               <Form.Label>{t('account.newEmail')}</Form.Label>
               <Form.Control
                 type="email"
@@ -456,7 +457,7 @@ const AccountPage: React.FC = () => {
               <Form.Control.Feedback type="invalid">{emailFieldErrors.newEmail}</Form.Control.Feedback>
             </Form.Group>
             {!profile.isGuest && (
-              <Form.Group className="mb-2">
+              <Form.Group controlId="account-currentpasswordforemail" className="mb-2">
                 <Form.Label>{t('account.currentPasswordForEmail')}</Form.Label>
                 <PasswordInput
                   value={emailPassword}
@@ -501,7 +502,7 @@ const AccountPage: React.FC = () => {
           <Modal.Body>
             <p>{t('account.deleteAccountWarning')}</p>
             {deleteError && <Alert variant="danger" className="py-2">{deleteError}</Alert>}
-            <Form.Group>
+            <Form.Group controlId="account-deletereasonlabel">
               <Form.Label>{t('account.deleteReasonLabel')}</Form.Label>
               <Form.Control
                 as="textarea"

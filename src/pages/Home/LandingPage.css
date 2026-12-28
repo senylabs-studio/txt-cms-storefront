@@ -10,11 +10,22 @@
   height: 2rem;
 }
 
+/* 24×24 px to tap (WCAG 2.2 target size; the 10 px dot alone was too small), same 10 px dot. */
 .home-carousel .carousel-indicators [data-bs-target] {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  margin: 0 2px;
+  border: 0;
+  background: transparent;
   opacity: .6;
+}
+.home-carousel .carousel-indicators [data-bs-target]::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: #fff;
 }
 
 .home-carousel .carousel-indicators .active {
@@ -69,6 +80,12 @@
 
 /* The CMS height is meant for desktop; on phones cap it so the products below show on the
    first screen (svh: the visible height with the browser bars shown; vh is the fallback). */
+/* Phones get the photo's centre cut (made by the API: 2:1, 560 px high) — the same breakpoint as the
+   server's preload (server/meta.mjs). !important: the full photo is an inline style. */
+@media (max-width: 480px) {
+  .home-banner--phone-cut { background-image: var(--home-banner-phone) !important; }
+}
+
 @media (max-width: 767.98px) {
   .home-banner {
     min-height: min(var(--home-banner-h, 500px), 45vh);
