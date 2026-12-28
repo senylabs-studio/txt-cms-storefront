@@ -19,14 +19,16 @@ import CartQuantityInput from '../../components/Cart/CartQuantityInput/CartQuant
 import type { CartItem } from '../../types';
 import { loginUrl } from '../../utils/session';
 import { formatMeters, formatPercent } from '../../utils/locale';
+import { minimumOrderShortfall } from '../../utils/minimumOrder';
 
 const CartPage: React.FC = () => {
   const { t } = useTranslation();
-  const { siteName } = useSiteSettings();
+  const { siteName, minimumOrderAmount } = useSiteSettings();
   // The tab title: this screen's, not the previous page's.
   useDocumentMeta(`${t('cart.title')} — ${siteName}`);
   const { cart, loading, fetchCart, updateItem, removeItem } = useCart();
   const hasUnavailable = !!cart?.items.some(i => i.isAvailable === false);
+  const belowMinimum = minimumOrderShortfall(cart, minimumOrderAmount);
   const { isAuthenticated } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -206,7 +208,12 @@ const CartPage: React.FC = () => {
                   )}
                   <div className="mb-3" />
                   {hasUnavailable && <Alert variant="warning" className="py-2 small">{t('cart.removeUnavailable')}</Alert>}
-                  <Button variant="primary" size="lg" className="w-100" onClick={() => navigate('/checkout')} disabled={hasUnavailable}>
+                  {belowMinimum > 0 && (
+                    <Alert variant="warning" className="py-2 small">
+                      {t('cart.minimumOrder', { minimum: formatPrice(minimumOrderAmount!), missing: formatPrice(belowMinimum) })}
+                    </Alert>
+                  )}
+                  <Button variant="primary" size="lg" className="w-100" onClick={() => navigate('/checkout')} disabled={hasUnavailable || belowMinimum > 0}>
                     {t('cart.checkout')} <FaArrowRight className="ms-1" />
                   </Button>
                 </Card.Body>

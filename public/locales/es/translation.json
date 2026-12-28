@@ -71,6 +71,7 @@
     "invalidQuantity": "Escribe una cantidad válida (mínimo {{min}}).",
     "unavailable": "Ya no disponible",
     "removeUnavailable": "Quita los artículos que ya no están disponibles para continuar.",
+    "minimumOrder": "El pedido mínimo es de {{minimum}} en productos, sin contar el envío. Te faltan {{missing}}.",
     "quantityLabel": "Metros"
   },
   "auth": {
