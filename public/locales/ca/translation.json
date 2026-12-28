@@ -71,6 +71,7 @@
     "invalidQuantity": "Escriu una quantitat vàlida (mínim {{min}}).",
     "unavailable": "Ja no disponible",
     "removeUnavailable": "Treu els articles que ja no estan disponibles per continuar.",
+    "minimumOrder": "La comanda mínima és de {{minimum}} en productes, sense comptar l’enviament. Et falten {{missing}}.",
     "quantityLabel": "Metres"
   },
   "auth": {

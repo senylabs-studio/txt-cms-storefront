@@ -71,6 +71,7 @@
     "invalidQuantity": "Enter a valid quantity (minimum {{min}}).",
     "unavailable": "No longer available",
     "removeUnavailable": "Remove the items that are no longer available to continue.",
+    "minimumOrder": "The minimum order is {{minimum}} in products, not counting shipping. You need {{missing}} more.",
     "quantityLabel": "Metres"
   },
   "auth": {

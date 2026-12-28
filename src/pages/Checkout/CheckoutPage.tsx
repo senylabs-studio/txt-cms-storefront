@@ -24,10 +24,11 @@ import { formatPrice } from '../../utils/pricing';
 import { cartItemName } from '../../utils/giftCard';
 import { loginUrl } from '../../utils/session';
 import { formatMeters, formatPercent } from '../../utils/locale';
+import { minimumOrderShortfall } from '../../utils/minimumOrder';
 
 const CheckoutPage: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const { siteName, companyAddress, companyPostalCode, companyCity, bankTransferAvailable } = useSiteSettings();
+  const { siteName, companyAddress, companyPostalCode, companyCity, bankTransferAvailable, minimumOrderAmount } = useSiteSettings();
   // What the card option's Redsys page takes (cards, wallets): every active method but PayPal,
   // which is its own option. Only those with a logo uploaded in the CMS are shown.
   const cardPageLogos = usePaymentMethods().filter(m => m.logoUrl && m.name.trim().toLowerCase() !== 'paypal');
@@ -218,6 +219,8 @@ const CheckoutPage: React.FC = () => {
   const giftCardCovers = cart?.giftCardCode ? Math.min(cart.giftCardAvailable, estimatedTotal) : 0;
   const amountDue = Math.round((estimatedTotal - giftCardCovers) * 100) / 100;
   const isGiftCardPurchase = cart?.isGiftCardPurchase ?? false;
+  // Below the shop's minimum order: no button pays (the backend refuses it too).
+  const belowMinimum = minimumOrderShortfall(cart, minimumOrderAmount);
   // Nothing to pay: the gift card covers it all, or a coupon brought the order to 0 €. The order is
   // placed by the button below; PayPal can't take a 0 € payment.
   const addressReady = isGiftCardPurchase || (isPickup
@@ -497,6 +500,11 @@ const CheckoutPage: React.FC = () => {
                 )}
 
                 {error && <Alert variant="danger" className="py-2 mt-3">{error}</Alert>}
+                {belowMinimum > 0 && (
+                  <Alert variant="warning" className="py-2 mt-3 small">
+                    {t('cart.minimumOrder', { minimum: formatPrice(minimumOrderAmount!), missing: formatPrice(belowMinimum) })}
+                  </Alert>
+                )}
 
                 {/* Right before ordering (TRLGDCU art. 97–98, LSSI art. 27): the terms, and the
                     withdrawal rules — fabric cut to measure has none. In a new tab: the form stays. */}
@@ -519,13 +527,13 @@ const CheckoutPage: React.FC = () => {
                   <PayPalCheckoutButton
                     config={paypalConfig}
                     buildRequest={buildCheckoutRequest}
-                    disabled={loading || transferLoading || !addressReady}
+                    disabled={loading || transferLoading || !addressReady || belowMinimum > 0}
                     onPaid={() => navigate('/checkout/success')}
                     onError={message => setError(message)}
                     onBusyChange={setPaypalBusy}
                   />
                 ) : method === 'transfer' ? (
-                  <Button variant="primary" size="lg" className="w-100" onClick={handleBankTransfer} disabled={busy || !addressReady}>
+                  <Button variant="primary" size="lg" className="w-100" onClick={handleBankTransfer} disabled={busy || !addressReady || belowMinimum > 0}>
                     {transferLoading
                       ? <><Spinner size="sm" animation="border" className="me-2" />{t('checkout.processing')}</>
                       : t('checkout.payByTransfer')}
@@ -536,7 +544,7 @@ const CheckoutPage: React.FC = () => {
                     size="lg"
                     className="w-100"
                     onClick={handleProceedToPayment}
-                    disabled={busy || !addressReady}
+                    disabled={busy || !addressReady || belowMinimum > 0}
                   >
                     {loading
                       ? <><Spinner size="sm" animation="border" className="me-2" />{t('checkout.processing')}</>

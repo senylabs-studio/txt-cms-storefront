@@ -66,6 +66,8 @@ export interface SiteSettings {
   openingHours?: OpeningHoursDay[];
   /** The checkout offers «Pagar por transferencia» (switched on in the CMS, with an IBAN). */
   bankTransferAvailable?: boolean;
+  /** Products' amount (shipping not counted) an order needs; 0 = no minimum. */
+  minimumOrderAmount?: number;
 }
 
 export const getSiteSettings = (): Promise<SiteSettings> =>

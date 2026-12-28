@@ -7,7 +7,8 @@ import type { Cart } from '../../types';
 
 const renderCartPage = () => render(<ToastProvider><CartPage /></ToastProvider>);
 
-vi.mock('../../contexts/SiteSettingsContext', () => ({ useSiteSettings: () => ({ siteName: 'Shop' }) }));
+const mockSettings = vi.hoisted(() => ({ siteName: 'Shop', minimumOrderAmount: 0 }));
+vi.mock('../../contexts/SiteSettingsContext', () => ({ useSiteSettings: () => mockSettings }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'es' } }),
 }));
@@ -63,6 +64,23 @@ describe('CartPage', () => {
     mockAuth.isAuthenticated = true;
     mockCart.cart = null;
     mockCart.loading = false;
+    mockSettings.minimumOrderAmount = 0;
+  });
+
+  it('below the minimum order, says so and keeps checkout closed', () => {
+    mockSettings.minimumOrderAmount = 30;
+    mockCart.cart = cartWithItems();
+    renderCartPage();
+    expect(screen.getByText('cart.minimumOrder')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /cart.checkout/ })).toBeDisabled();
+  });
+
+  it('at the minimum order, checkout is open', () => {
+    mockSettings.minimumOrderAmount = 20;
+    mockCart.cart = cartWithItems();
+    renderCartPage();
+    expect(screen.queryByText('cart.minimumOrder')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /cart.checkout/ })).toBeEnabled();
   });
 
   it('shows a login prompt and does not fetch the cart when not authenticated', () => {
