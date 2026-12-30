@@ -9,6 +9,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildMeta, injectMeta, safeDecode, createJsonCache, NOT_FOUND, requestHost, categoryRedirect, legacyAnswer, pickEncoding, canonicalPath, etagFor, isNotModified, ALT_LANGUAGES, requestLanguage, languageUrl, languageAlternates, sitemapWithLanguages } from './meta.mjs';
+import { isEnabled, bypassSecret, maintenanceDecision, maintenanceHtml, previewCookie, withoutPreview } from './maintenance.mjs';
 import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +28,11 @@ const API_ORIGIN = API_URL ? new URL(API_URL).origin : '';
 // Without CANONICAL_HOST this is the test environment (azurewebsites): kept out of search
 // engines, which could otherwise index the test shop until D-day.
 const noIndex = CANONICAL_HOST ? {} : { 'X-Robots-Tag': 'noindex, nofollow' };
+// Maintenance page (see maintenance.mjs): switched on/off with the MAINTENANCE_MODE app setting
+// (changing it restarts the app). MAINTENANCE_BYPASS: the ?preview= secret for staff.
+const MAINTENANCE = isEnabled(process.env.MAINTENANCE_MODE);
+const MAINTENANCE_SECRET = bypassSecret(process.env.MAINTENANCE_BYPASS);
+if (MAINTENANCE) console.log(`Maintenance mode ON${MAINTENANCE_SECRET ? '' : ' (no valid MAINTENANCE_BYPASS: nobody can preview)'}`);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -162,6 +168,19 @@ createServer(async (req, res) => {
     if (CANONICAL_HOST && host && host !== CANONICAL_HOST)
       return redirect(res, `https://${CANONICAL_HOST}${url.pathname}${url.search}`);
     const origin = `https://${CANONICAL_HOST || host}`;
+
+    const maintenance = maintenanceDecision({ enabled: MAINTENANCE, secret: MAINTENANCE_SECRET, url, cookieHeader: req.headers.cookie });
+    if (maintenance === 'grant') {
+      res.writeHead(302, { ...SECURITY_HEADERS, 'Set-Cookie': previewCookie(MAINTENANCE_SECRET), Location: withoutPreview(url), 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    if (maintenance === 'maintenance') {
+      const site = await getJson('/storefront/site-settings').catch(() => null);
+      return sendBody(req, res, 503, {
+        ...SECURITY_HEADERS, 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store',
+        'Retry-After': '3600', 'X-Robots-Tag': 'noindex',
+      }, maintenanceHtml(site && site !== NOT_FOUND ? site : {}));
+    }
 
     if (url.pathname === '/__refresh') {
       if (req.method !== 'POST') { res.writeHead(405, { ...SECURITY_HEADERS, Allow: 'POST' }); return res.end(); }

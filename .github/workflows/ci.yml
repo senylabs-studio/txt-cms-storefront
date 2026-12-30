@@ -40,11 +40,11 @@ jobs:
         run: npm run build
 
       # The built site plus its tiny Node server (share previews, see server/server.mjs), laid
-      # out as the package root: dist/ + server.mjs + meta.mjs. Azure startup command:
+      # out as the package root: dist/ + server.mjs + meta.mjs + maintenance.mjs. Azure startup command:
       # `node /home/site/wwwroot/server.mjs`.
       - name: Assemble package
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        run: mkdir package && cp -r dist package/dist && cp server/server.mjs server/meta.mjs package/
+        run: mkdir package && cp -r dist package/dist && cp server/server.mjs server/meta.mjs server/maintenance.mjs package/
 
       - name: Login to Azure
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
